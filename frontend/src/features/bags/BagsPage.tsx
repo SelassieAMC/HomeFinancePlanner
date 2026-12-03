@@ -19,6 +19,7 @@ import type {
 import {
   Button,
   Card,
+  ConfirmDialog,
   Dialog,
   ErrorMessage,
   EmptyState,
@@ -69,6 +70,7 @@ export function BagsPage({ embedded = false }: { embedded?: boolean }) {
   // Moves launched from a bag card preselect the source bag.
   const [rebalanceFrom, setRebalanceFrom] = useState<number | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<BagStatus | null>(null);
+  const [confirmClose, setConfirmClose] = useState<BagStatus | null>(null);
   const [yearClose, setYearClose] = useState<YearClosePreview | null>(null);
 
   async function refresh() {
@@ -144,6 +146,23 @@ export function BagsPage({ embedded = false }: { embedded?: boolean }) {
     setPageError(null);
     try {
       await bagsApi.setStatus(bag.id, status);
+      await refresh();
+    } catch (err) {
+      setPageError(err instanceof Error ? err.message : t('errors.change'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // Closing a bag moves its leftover out automatically (a balancing allocation
+  // zeroes it) — confirm first. Reopening is a plain toggle.
+  async function handleClose() {
+    if (!confirmClose) return;
+    setBusy(true);
+    setPageError(null);
+    try {
+      await bagsApi.setStatus(confirmClose.id, 'closed');
+      setConfirmClose(null);
       await refresh();
     } catch (err) {
       setPageError(err instanceof Error ? err.message : t('errors.change'));
@@ -397,9 +416,14 @@ export function BagsPage({ embedded = false }: { embedded?: boolean }) {
                               icon={b.status === 'open' ? <IconCloseCircle /> : <IconReopen />}
                               label={b.status === 'open' ? t('actions.closeBag') : t('actions.reopen')}
                               disabled={busy}
-                              onClick={() =>
-                                void handleStatus(b, b.status === 'open' ? 'closed' : 'open')
-                              }
+                              onClick={() => {
+                                if (b.status === 'open') {
+                                  setPageError(null);
+                                  setConfirmClose(b);
+                                } else {
+                                  void handleStatus(b, 'open');
+                                }
+                              }}
                             />
                             <IconButton
                               icon={<IconTrash />}
@@ -525,6 +549,22 @@ export function BagsPage({ embedded = false }: { embedded?: boolean }) {
             </Button>
           </div>
         </Dialog>
+      )}
+
+      {confirmClose && (
+        <ConfirmDialog
+          title={t('dialogs.closeConfirm.title')}
+          message={t('dialogs.closeConfirm.body', { name: confirmClose.name })}
+          confirmLabel={t('dialogs.closeConfirm.confirm')}
+          cancelLabel={t('dialogs.closeConfirm.cancel')}
+          busy={busy}
+          danger={false}
+          onCancel={() => {
+            setConfirmClose(null);
+            setPageError(null);
+          }}
+          onConfirm={handleClose}
+        />
       )}
     </>
   );

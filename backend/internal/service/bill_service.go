@@ -549,7 +549,7 @@ func (s *BillService) Confirm(ctx context.Context, token string, in domain.BillC
 		return domain.Bill{}, err
 	}
 
-	if err := s.recordBillTransaction(ctx, created.ID, bill, account.ID, in.FxRate); err != nil {
+	if err := s.recordBillTransaction(ctx, created.ID, bill, account.ID, in.FxRate, in.AccountAmountCents); err != nil {
 		return domain.Bill{}, err
 	}
 
@@ -616,13 +616,13 @@ func (s *BillService) Update(ctx context.Context, id int64, in domain.BillConfir
 	}
 
 	if existing.TransactionID != nil {
-		if err := s.syncBillTransaction(ctx, *existing.TransactionID, bill, account.ID, in.FxRate); err != nil {
+		if err := s.syncBillTransaction(ctx, *existing.TransactionID, bill, account.ID, in.FxRate, in.AccountAmountCents); err != nil {
 			return domain.Bill{}, err
 		}
 	} else if account.ID > 0 {
 		// Pre-account bill now knows where the money came from — record the
 		// missing expense transaction and link it.
-		if err := s.recordBillTransaction(ctx, id, bill, account.ID, in.FxRate); err != nil {
+		if err := s.recordBillTransaction(ctx, id, bill, account.ID, in.FxRate, in.AccountAmountCents); err != nil {
 			return domain.Bill{}, err
 		}
 	}
@@ -726,14 +726,14 @@ func (s *BillService) accNameOrID(ctx context.Context, id int64) string {
 
 // recordBillTransaction writes the expense transaction for a bill and links it,
 // so later bill edits keep it in sync.
-func (s *BillService) recordBillTransaction(ctx context.Context, billID int64, bill domain.Bill, accountID int64, fxRate *float64) error {
+func (s *BillService) recordBillTransaction(ctx context.Context, billID int64, bill domain.Bill, accountID int64, fxRate *float64, accountAmountCents *int64) error {
 	// BillID marks the row as bill-linked (readonly in the activity view, the
 	// UI links back to the bill); it is round-tripped by every later
 	// transaction Update and never cleared while the bill lives. BagID mirrors
 	// the bill-level tag display-only: the bag spend sums come from the bill
 	// itself (per-line COALESCE), the transaction row is excluded by its
 	// bill_id while bag_name travels on it for the activity list.
-	accountAmount, rate, err := s.accountLedgerAmount(ctx, bill, accountID, fxRate)
+	accountAmount, rate, err := s.accountLedgerAmount(ctx, bill, accountID, fxRate, accountAmountCents)
 	if err != nil {
 		return err
 	}
@@ -765,9 +765,12 @@ func (s *BillService) recordBillTransaction(ctx context.Context, billID int64, b
 // reference); nil rate with no snapshot hit degrades to NULL (the balance read
 // folds 1:1, the accepted degradation). FxRate given while both currencies are
 // the same is refused, not silently dropped.
-func (s *BillService) accountLedgerAmount(ctx context.Context, bill domain.Bill, accountID int64, fxRate *float64) (*int64, *float64, error) {
+func (s *BillService) accountLedgerAmount(ctx context.Context, bill domain.Bill, accountID int64, fxRate *float64, accountAmountCents *int64) (*int64, *float64, error) {
 	if fxRate != nil && *fxRate <= 0 {
 		return nil, nil, validationError("fx_rate must be positive when given")
+	}
+	if accountAmountCents != nil && *accountAmountCents <= 0 {
+		return nil, nil, validationError("account_amount_cents must be positive when given")
 	}
 	if accountID <= 0 {
 		return nil, nil, nil
@@ -782,15 +785,26 @@ func (s *BillService) accountLedgerAmount(ctx context.Context, bill domain.Bill,
 		return nil, nil, fmt.Errorf("load bill expense account: %w", err)
 	}
 	if account.Currency == bill.Currency {
-		if fxRate != nil {
+		if fxRate != nil || accountAmountCents != nil {
 			return nil, nil, validationError(
-				"fx_rate is only valid when the bill's currency differs from the paying account's")
+				"fx_rate/account_amount_cents are only valid when the bill's currency differs from the paying account's")
 		}
 		return nil, nil, nil
 	}
 	if fxRate != nil {
 		converted := fx.ConvertCents(bill.TotalCents, *fxRate)
 		return &converted, fxRate, nil
+	}
+	if accountAmountCents != nil {
+		// Inverse entry: the user typed the final charged amount, so the rate
+		// is derived from it. The typed amount is the stored truth; the rate a
+		// convenience, never re-applied globally.
+		if bill.TotalCents <= 0 {
+			return nil, nil, validationError("account_amount_cents requires a positive bill total")
+		}
+		rate := float64(*accountAmountCents) / float64(bill.TotalCents)
+		amount := *accountAmountCents
+		return &amount, &rate, nil
 	}
 	if s.rates != nil {
 		if snap, err := s.rates.Snapshot(ctx); err == nil {
@@ -823,7 +837,7 @@ func billDescription(b domain.Bill) string {
 // the account the row carries. The currency conversion (bill vs account) is
 // recomputed on every sync — an edited bill or a re-pointed account refreshes
 // account_amount_cents, and a same-currency pair clears it.
-func (s *BillService) syncBillTransaction(ctx context.Context, txID int64, bill domain.Bill, accountID int64, fxRate *float64) error {
+func (s *BillService) syncBillTransaction(ctx context.Context, txID int64, bill domain.Bill, accountID int64, fxRate *float64, accountAmountCents *int64) error {
 	tx, err := s.txStore.GetByID(ctx, txID)
 	if errors.Is(err, domain.ErrNotFound) {
 		return nil // transaction was deleted — nothing to sync
@@ -834,7 +848,7 @@ func (s *BillService) syncBillTransaction(ctx context.Context, txID int64, bill 
 	if accountID <= 0 {
 		accountID = tx.AccountID
 	}
-	accountAmount, rate, err := s.accountLedgerAmount(ctx, bill, accountID, fxRate)
+	accountAmount, rate, err := s.accountLedgerAmount(ctx, bill, accountID, fxRate, accountAmountCents)
 	if err != nil {
 		return err
 	}

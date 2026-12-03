@@ -224,6 +224,13 @@ type BillConfirmInput struct {
 	// from the bill's — banks don't always follow the public reference. nil =
 	// convert from the FX snapshot; refused when both currencies are equal.
 	FxRate *float64 `json:"fx_rate,omitempty"`
+	// AccountAmountCents is an inverse-entered final amount in the paying
+	// account's currency: the user only knows what the card was actually
+	// charged, so the rate is derived (rate = account_amount / total). The
+	// typed amount is the stored truth; the derived rate a convenience. The
+	// client sends one of FxRate/AccountAmountCents (last-touched wins); an
+	// explicit FxRate takes precedence if both arrive.
+	AccountAmountCents *int64 `json:"account_amount_cents,omitempty"`
 }
 
 // AIProviderType enumerates supported AI connector families.

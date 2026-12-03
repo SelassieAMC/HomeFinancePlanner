@@ -5,6 +5,7 @@ import { promptsApi } from '../../api/prompts';
 import type { AIPromptView } from '../../types/domain';
 import {
   Button,
+  ConfirmDialog,
   Spinner,
   ErrorMessage,
   EmptyState,
@@ -44,6 +45,7 @@ export function PromptsPage() {
   const [busyId, setBusyId] = useState<number | null>(null);
   const [rowErrors, setRowErrors] = useState<Record<number, string>>({});
   const [confirmDelete, setConfirmDelete] = useState<AIPromptView | null>(null);
+  const [confirmReset, setConfirmReset] = useState<AIPromptView | null>(null);
 
   // --- add-prompt dialog ----------------------------------------------------
   const [adding, setAdding] = useState(false);
@@ -238,7 +240,7 @@ export function PromptsPage() {
                   </Button>
                   <Button
                     variant="secondary"
-                    onClick={() => handleReset(p)}
+                    onClick={() => setConfirmReset(p)}
                     disabled={busyId !== null || !p.default_content || p.uses_default}
                     title={p.default_content ? t('actions.resetTitle') : t('actions.resetTitleNone')}
                   >
@@ -310,6 +312,22 @@ export function PromptsPage() {
             </Button>
           </div>
         </Dialog>
+      )}
+
+      {confirmReset && (
+        <ConfirmDialog
+          title={t('resetDialog.title')}
+          message={t('resetDialog.body', { name: confirmReset.name })}
+          confirmLabel={t('resetDialog.confirm')}
+          cancelLabel={t('actions.cancel')}
+          busy={busyId === confirmReset.id}
+          onCancel={() => setConfirmReset(null)}
+          onConfirm={() => {
+            const p = confirmReset;
+            setConfirmReset(null);
+            handleReset(p);
+          }}
+        />
       )}
 
       {confirmDelete && (

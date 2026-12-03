@@ -104,6 +104,12 @@ export const bags: LocaleBundle = {
         body: 'This permanently removes “{{name}}” with its ledger. Spend already tagged into it stays in your activity, read as plain expense (untagged). This cannot be undone.',
         goalsWarning: 'Deleting this bag also deletes the goal(s) linked to it: {{names}}.',
       },
+      closeConfirm: {
+        title: 'Close bag?',
+        body: 'Close “{{name}}”? Its remaining balance moves back to the account (a negative balance is funded). The bag can be reopened later.',
+        confirm: 'Close bag',
+        cancel: 'Cancel',
+      },
       yearClose: {
         title: 'Year close {{year}}',
         yearAria: 'Year',
@@ -256,6 +262,12 @@ export const bags: LocaleBundle = {
         body: 'Das entfernt „{{name}}“ endgültig samt Journal. Bereits zugeordnete Ausgaben bleiben in deinen Aktivitäten und gelten als einfache Ausgabe (ohne Umschlag). Das kann nicht rückgängig gemacht werden.',
         goalsWarning: 'Das Löschen dieses Umschlags entfernt auch die verknüpften Ziele: {{names}}.',
       },
+      closeConfirm: {
+        title: 'Umschlag schließen?',
+        body: '„{{name}}“ schließen? Sein Restbetrag fließt zurück auf das Konto (ein negativer Saldo wird ausgeglichen). Der Umschlag kann später wieder geöffnet werden.',
+        confirm: 'Umschlag schließen',
+        cancel: 'Abbrechen',
+      },
       yearClose: {
         title: 'Jahresabschluss {{year}}',
         yearAria: 'Jahr',
@@ -407,6 +419,12 @@ export const bags: LocaleBundle = {
         title: '¿Eliminar el bolsillo?',
         body: 'Esto elimina definitivamente «{{name}}» con su historial. Los gastos ya etiquetados siguen en tu actividad como gasto normal (sin bolsillo). Esta acción no se puede deshacer.',
         goalsWarning: 'Al eliminar este bolsillo también se eliminan las metas vinculadas: {{names}}.',
+      },
+      closeConfirm: {
+        title: '¿Cerrar bolsillo?',
+        body: '¿Cerrar «{{name}}»? Su saldo restante vuelve a la cuenta (un saldo negativo se financia). El bolsillo puede reabrirse después.',
+        confirm: 'Cerrar bolsillo',
+        cancel: 'Cancelar',
       },
       yearClose: {
         title: 'Cierre de año {{year}}',

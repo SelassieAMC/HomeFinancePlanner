@@ -81,6 +81,12 @@ export const budgets: LocaleBundle = {
       cancel: 'Cancel',
       confirm: 'Delete',
     },
+    closeConfirm: {
+      title: 'Mark finished · {{month}}?',
+      body: 'This ends the monthly series — the row becomes history, no next month opens, and it stops accepting spend.',
+      cancel: 'Cancel',
+      confirm: 'Mark finished',
+    },
     validation: {
       positive_amount: 'Enter a positive budget amount.',
       choose_category: 'Choose a category.',
@@ -170,6 +176,12 @@ export const budgets: LocaleBundle = {
       cancel: 'Abbrechen',
       confirm: 'Löschen',
     },
+    closeConfirm: {
+      title: 'Als erledigt markieren · {{month}}?',
+      body: 'Damit endet die Monatsreihe — die Zeile wird zum Verlauf, es öffnet kein Folgemonat, und es wird kein Geld mehr zugeordnet.',
+      cancel: 'Abbrechen',
+      confirm: 'Als erledigt markieren',
+    },
     validation: {
       positive_amount: 'Gib einen positiven Budgetbetrag ein.',
       choose_category: 'Wähle eine Kategorie.',
@@ -258,6 +270,12 @@ export const budgets: LocaleBundle = {
       body: '¿Eliminar el presupuesto de {{name}}? También se elimina su historial de transferencias; los movimientos ya registrados quedan en Transacciones.',
       cancel: 'Cancelar',
       confirm: 'Eliminar',
+    },
+    closeConfirm: {
+      title: '¿Marcar como terminado · {{month}}?',
+      body: 'Esto termina la serie mensual — la fila pasa al historial, no se abre un mes siguiente y deja de aceptar gastos.',
+      cancel: 'Cancelar',
+      confirm: 'Marcar como terminado',
     },
     validation: {
       positive_amount: 'Introduce un importe de presupuesto positivo.',

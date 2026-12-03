@@ -38,7 +38,7 @@ export interface BillDraftEditorProps {
   draft: BillDraft;
   /** Replace the whole draft after a cell edit (state lives in the page). */
   onChange: (draft: BillDraft) => void;
-  onConfirm: (accountId?: number, createCardAccount?: boolean, fxRate?: number) => void;
+  onConfirm: (accountId?: number, createCardAccount?: boolean, fxRate?: number, accountAmountCents?: number) => void;
   /** Draft mode only: re-run extraction / drop the scan. */
   onRetry?: () => void;
   onDiscard?: () => void;
@@ -106,6 +106,7 @@ export function buildConfirmInput(
   accountId?: number,
   accounts?: { id: number; type: AccountType; card_last_digits?: string }[],
   fxRate?: number,
+  accountAmountCents?: number,
 ): BillConfirmInput {
   const account = accountId ? accounts?.find((a) => a.id === accountId) : undefined;
   return {
@@ -145,6 +146,7 @@ export function buildConfirmInput(
     bag_id: draft.bag_id ?? undefined,
     account_id: accountId,
     fx_rate: fxRate,
+    account_amount_cents: accountAmountCents,
   };
 }
 
@@ -349,6 +351,10 @@ export function BillDraftEditor({
   const [fxSnap, setFxSnap] = useState<FxSnapshot | null>(null);
   const [fxRate, setFxRate] = useState('');
   const [fxRateTouched, setFxRateTouched] = useState(false);
+  // Inverse FX: the user may type the final charged amount in the paying
+  // account's currency instead of the rate (last-touched wins).
+  const [fxAccountAmount, setFxAccountAmount] = useState('');
+  const [fxAccountTouched, setFxAccountTouched] = useState(false);
   useEffect(() => {
     if (!accounts) return;
     let alive = true;
@@ -390,6 +396,16 @@ export function BillDraftEditor({
   // (possibly overridden) rate.
   const convertedPreview =
     fxRateValid && computedTotal > 0 ? convertCents(computedTotal, fxRateNum) : undefined;
+  // Mirror the account amount while the rate is authoritative (prefilled
+  // reference or freshly typed); the inverse direction is the account-amount
+  // field's own onChange.
+  useEffect(() => {
+    if (!fxRateNeeded || fxAccountTouched) return;
+    const r = parseDecimalInput(fxRate);
+    if (Number.isFinite(r) && r > 0 && computedTotal > 0) {
+      setFxAccountAmount((convertCents(computedTotal, r) / 100).toFixed(2));
+    }
+  }, [fxRateNeeded, fxAccountTouched, fxRate, computedTotal]);
 
   // Bag envelopes (open, reserve partitions). The backend refuses a bag
   // outside the bill's account, so the options are filtered to the chosen
@@ -596,21 +612,28 @@ export function BillDraftEditor({
   }
 
   function confirm() {
-    // The user's override rate rides only when a conversion actually happens:
-    // a brand-new card account is created in the bill's own currency, so its
-    // branch never sends one (the backend would refuse it).
-    const rate = fxRateNeeded && fxRateValid ? fxRateNum : undefined;
+    // The user's override rate (or inverse-entered account amount) rides only
+    // when a conversion actually happens: a brand-new card account is created
+    // in the bill's own currency, so its branch never sends one (the backend
+    // would refuse it). Last-touched field wins — the account amount the user
+    // typed is the stored truth, the rate a derived convenience.
+    const accountAmountCents = fxAccountTouched ? dollarsToCents(fxAccountAmount) : NaN;
+    const accountAmount =
+      fxRateNeeded && fxAccountTouched && Number.isFinite(accountAmountCents) && accountAmountCents > 0
+        ? accountAmountCents
+        : undefined;
+    const rate = fxRateNeeded && fxRateValid && !fxAccountTouched ? fxRateNum : undefined;
     if (accountChoice === '__new_card__') {
       onConfirm(undefined, true);
     } else if (accountChoice) {
-      onConfirm(Number(accountChoice), undefined, rate);
+      onConfirm(Number(accountChoice), undefined, rate, accountAmount);
     } else if (isSaved) {
       // Saved edits always send an explicit account: an omitted account_id
       // would tell the backend to keep the current one, and the wallet is
       // the default choice here.
-      onConfirm(walletAccount?.id, undefined, rate);
+      onConfirm(walletAccount?.id, undefined, rate, accountAmount);
     } else {
-      onConfirm(undefined, undefined, rate);
+      onConfirm(undefined, undefined, rate, accountAmount);
     }
   }
 
@@ -772,6 +795,7 @@ export function BillDraftEditor({
         </div>
         )}
         {fxRateNeeded && (
+        <>
         <div className="stat-card stat-account">
           <span className="stat-card-label" id="bill-editor-fx">{t('labels.fxRate')}</span>
           <input
@@ -784,11 +808,12 @@ export function BillDraftEditor({
             disabled={isBusy}
             onChange={(e) => {
               setFxRateTouched(true);
+              setFxAccountTouched(false);
               setFxRate(e.target.value);
             }}
           />
           <span className="stat-card-sub">
-            {convertedPreview != null
+            {convertedPreview != null && !fxAccountTouched
               ? t('labels.convertedTotal', {
                   amount: formatCents(convertedPreview, payingCurrency ?? currency),
                   currency,
@@ -796,6 +821,32 @@ export function BillDraftEditor({
               : t('labels.fxRateHint')}
           </span>
         </div>
+        <div className="stat-card stat-account">
+          <span className="stat-card-label" id="bill-editor-fx-amount">
+            {t('labels.accountAmount', { currency: payingCurrency ?? currency })}
+          </span>
+          <input
+            className="stat-card-input"
+            inputMode="decimal"
+            value={fxAccountAmount}
+            placeholder={fxRefRate !== undefined && computedTotal > 0
+              ? (convertCents(computedTotal, fxRefRate) / 100).toFixed(2)
+              : ''}
+            aria-label={t('editor.accountAmountAria')}
+            aria-labelledby="bill-editor-fx-amount"
+            disabled={isBusy}
+            onChange={(e) => {
+              setFxAccountAmount(e.target.value);
+              setFxAccountTouched(true);
+              setFxRateTouched(false);
+              const c = dollarsToCents(e.target.value);
+              if (Number.isFinite(c) && c > 0 && computedTotal > 0) {
+                setFxRate((c / computedTotal).toPrecision(6));
+              }
+            }}
+          />
+        </div>
+        </>
         )}
         <div className="stat-card stat-currency">
           <span className="stat-card-label" id="bill-editor-currency">{t('labels.currency')}</span>

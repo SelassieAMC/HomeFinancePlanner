@@ -26,6 +26,7 @@ export const transactions: LocaleBundle = {
       storeAria: 'Filter by store',
       allStores: 'All stores',
       kindAria: 'Filter by kind',
+      net: 'Net',
     },
     kind: {
       all: 'All',
@@ -64,6 +65,7 @@ export const transactions: LocaleBundle = {
       transfer: 'Transfer',
       bill: 'Bill',
       uncategorized: 'Uncategorized',
+      accountValue: '≈ {{amount}}',
     },
     field: {
       date: 'Date',
@@ -126,6 +128,7 @@ export const transactions: LocaleBundle = {
         toAccount: 'To account',
         fee: 'Bank fee (optional)',
         rate: 'Exchange rate ({{to}} per 1 {{from}})',
+        destinationAmount: 'Destination amount ({{currency}})',
         category: 'Category',
         fromBag: 'From bag',
         store: 'Store',
@@ -137,6 +140,7 @@ export const transactions: LocaleBundle = {
         destinationAccount: 'Destination account',
         fee: 'Bank fee (optional)',
         rate: 'Exchange rate — the destination account converts at this rate',
+        destinationAmount: 'Final destination amount — the rate is derived from it',
         fromBag: 'From bag (optional)',
         newMarket: 'New market name',
         store: 'Store (optional)',
@@ -200,6 +204,7 @@ export const transactions: LocaleBundle = {
           'Prices for “{{name}}” must not be negative — file it under “Deposit & Returns” to record money back.',
         badFee: 'The fee must be a valid, non-negative amount.',
         badRate: 'The exchange rate must be a positive number.',
+        badCounter: 'The destination amount must be a valid, positive amount.',
         save: 'Failed to save the transaction.',
       },
       action: {
@@ -233,6 +238,7 @@ export const transactions: LocaleBundle = {
       storeAria: 'Nach Geschäft filtern',
       allStores: 'Alle Geschäfte',
       kindAria: 'Nach Art filtern',
+      net: 'Saldo',
     },
     kind: {
       all: 'Alle',
@@ -271,6 +277,7 @@ export const transactions: LocaleBundle = {
       transfer: 'Umbuchung',
       bill: 'Beleg',
       uncategorized: 'Ohne Kategorie',
+      accountValue: '≈ {{amount}}',
     },
     field: {
       date: 'Datum',
@@ -333,6 +340,7 @@ export const transactions: LocaleBundle = {
         toAccount: 'Zielkonto',
         fee: 'Bankgebühr (optional)',
         rate: 'Wechselkurs ({{to}} pro 1 {{from}})',
+        destinationAmount: 'Zielbetrag ({{currency}})',
         category: 'Kategorie',
         fromBag: 'Aus Umschlag',
         store: 'Geschäft',
@@ -344,6 +352,7 @@ export const transactions: LocaleBundle = {
         destinationAccount: 'Zielkonto',
         fee: 'Bankgebühr (optional)',
         rate: 'Wechselkurs — das Zielkonto rechnet zu diesem Kurs um',
+        destinationAmount: 'Endbetrag im Zielkonto — der Kurs wird daraus abgeleitet',
         fromBag: 'Aus Umschlag (optional)',
         newMarket: 'Name des neuen Markts',
         store: 'Geschäft (optional)',
@@ -407,6 +416,7 @@ export const transactions: LocaleBundle = {
           'Preise für „{{name}}“ dürfen nicht negativ sein — lege ihn unter „Deposit & Returns“ ab, um Geld-zurück zu erfassen.',
         badFee: 'Die Gebühr muss ein gültiger, nicht negativer Betrag sein.',
         badRate: 'Der Wechselkurs muss eine positive Zahl sein.',
+        badCounter: 'Der Zielbetrag muss ein gültiger, positiver Betrag sein.',
         save: 'Die Transaktion konnte nicht gespeichert werden.',
       },
       action: {
@@ -440,6 +450,7 @@ export const transactions: LocaleBundle = {
       storeAria: 'Filtrar por tienda',
       allStores: 'Todas las tiendas',
       kindAria: 'Filtrar por tipo',
+      net: 'Neto',
     },
     kind: {
       all: 'Todas',
@@ -478,6 +489,7 @@ export const transactions: LocaleBundle = {
       transfer: 'Transferencia',
       bill: 'Recibo',
       uncategorized: 'Sin categoría',
+      accountValue: '≈ {{amount}}',
     },
     field: {
       date: 'Fecha',
@@ -540,6 +552,7 @@ export const transactions: LocaleBundle = {
         toAccount: 'Cuenta de destino',
         fee: 'Comisión bancaria (opcional)',
         rate: 'Tipo de cambio ({{to}} por 1 {{from}})',
+        destinationAmount: 'Importe de destino ({{currency}})',
         category: 'Categoría',
         fromBag: 'Desdel bolsillo',
         store: 'Tienda',
@@ -551,6 +564,7 @@ export const transactions: LocaleBundle = {
         destinationAccount: 'Cuenta de destino',
         fee: 'Comisión bancaria (opcional)',
         rate: 'Tipo de cambio — la cuenta de destino convierte a este tipo',
+        destinationAmount: 'Importe final de destino — el tipo se deriva de él',
         fromBag: 'Desdel bolsillo (opcional)',
         newMarket: 'Nombre del nuevo mercado',
         store: 'Tienda (opcional)',
@@ -614,6 +628,7 @@ export const transactions: LocaleBundle = {
           'Los precios de «{{name}}» no pueden ser negativos — clasifícalo en «Deposit & Returns» para registrar dinero devuelto.',
         badFee: 'La comisión debe ser un importe válido y no negativo.',
         badRate: 'El tipo de cambio debe ser un número positivo.',
+        badCounter: 'El importe de destino debe ser un importe válido y positivo.',
         save: 'No se pudo guardar la transacción.',
       },
       action: {

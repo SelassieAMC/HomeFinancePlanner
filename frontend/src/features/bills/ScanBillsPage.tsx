@@ -307,7 +307,7 @@ export function ScanBillsPage() {
     }
   }
 
-  async function handleConfirm(accountId?: number, createCardAccount?: boolean, fxRate?: number) {
+  async function handleConfirm(accountId?: number, createCardAccount?: boolean, fxRate?: number, accountAmountCents?: number) {
     if (!scan || !draft) return;
     setBusy('confirm');
     setError(null);
@@ -337,6 +337,7 @@ export function ScanBillsPage() {
             card_last_digits: a.card_last_digits,
           })),
           fxRate,
+          accountAmountCents,
         ),
       );
       setAccepted(bill);

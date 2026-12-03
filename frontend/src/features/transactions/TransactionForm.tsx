@@ -187,7 +187,16 @@ export function TransactionForm({ accounts, categories, stores, mode, initial, o
   const [rate, setRate] = useState(
     initial?.fx_rate != null ? String(initial.fx_rate) : '',
   );
-  const [rateTouched, setRateTouched] = useState(initial?.fx_rate != null);
+  // Inverse FX: the user may type the final destination amount instead of the
+  // rate (last-touched wins). The stored destination amount is the truth — on
+  // edit it wins the seed and the rate re-derives from it.
+  const [counterAmount, setCounterAmount] = useState(
+    initial?.counter_amount_cents != null ? (initial.counter_amount_cents / 100).toString() : '',
+  );
+  const [rateTouched, setRateTouched] = useState(
+    initial?.fx_rate != null && initial?.counter_amount_cents == null,
+  );
+  const [counterTouched, setCounterTouched] = useState(initial?.counter_amount_cents != null);
   const [fxSnap, setFxSnap] = useState<FxSnapshot | null>(null);
 
   const srcCurrency =
@@ -223,8 +232,22 @@ export function TransactionForm({ accounts, categories, stores, mode, initial, o
   }, [crossCurrencyTransfer, rateTouched, refRate]);
   // A same-currency pair can't carry a rate — clear a stray value.
   useEffect(() => {
-    if (isTransfer && !crossCurrencyTransfer) setRate('');
+    if (isTransfer && !crossCurrencyTransfer) {
+      setRate('');
+      setCounterAmount('');
+    }
   }, [isTransfer, crossCurrencyTransfer]);
+
+  // Mirror the destination amount while the rate is authoritative (prefilled
+  // reference or freshly typed) — the inverse direction (destination → rate)
+  // is handled by the destination field's own onChange.
+  useEffect(() => {
+    if (!crossCurrencyTransfer || counterTouched) return;
+    const r = parseDecimalInput(rate);
+    if (Number.isFinite(r) && r > 0 && Number.isFinite(amountCents) && amountCents > 0) {
+      setCounterAmount((convertCents(amountCents, r) / 100).toFixed(2));
+    }
+  }, [crossCurrencyTransfer, counterTouched, rate, amountCents]);
 
   // Live counter-leg preview: what the destination account will gain at the
   // typed rate.
@@ -347,13 +370,25 @@ export function TransactionForm({ accounts, categories, stores, mode, initial, o
       }
     }
     let fxRateValue: number | undefined;
-    if (crossCurrencyTransfer && rate.trim() !== '') {
-      const r = parseDecimalInput(rate);
-      if (!Number.isFinite(r) || r <= 0) {
-        setFormError(t('form.error.badRate'));
-        return;
+    let counterAmountValue: number | undefined;
+    if (crossCurrencyTransfer) {
+      // Last-touched field wins: the destination amount the user typed is the
+      // stored truth (the derived rate is a convenience), otherwise the rate.
+      if (counterTouched && counterAmount.trim() !== '') {
+        const c = dollarsToCents(counterAmount);
+        if (!Number.isFinite(c) || c <= 0) {
+          setFormError(t('form.error.badCounter'));
+          return;
+        }
+        counterAmountValue = c;
+      } else if (rate.trim() !== '') {
+        const r = parseDecimalInput(rate);
+        if (!Number.isFinite(r) || r <= 0) {
+          setFormError(t('form.error.badRate'));
+          return;
+        }
+        fxRateValue = r;
       }
-      fxRateValue = r;
     }
     const items = [];
     for (const line of lines) {
@@ -406,6 +441,7 @@ export function TransactionForm({ accounts, categories, stores, mode, initial, o
         counter_account_id: isTransfer ? Number(counterAccountId) : undefined,
         fee_cents: isTransfer && fee.trim() !== '' ? feeCentsValue : undefined,
         fx_rate: fxRateValue,
+        counter_amount_cents: counterAmountValue,
         bag_id: kind === 'expense' && bagId ? Number(bagId) : undefined,
         items: items.length > 0 && kind === 'expense' ? items : undefined,
       });
@@ -597,28 +633,50 @@ export function TransactionForm({ accounts, categories, stores, mode, initial, o
       {isTransfer && transferAccount &&
         accounts.find((a) => String(a.id) === accountId)?.currency !== transferAccount.currency && (
           <>
-            <Field
-              label={t('form.label.rate', { from: currency, to: transferAccount.currency })}
-              hint={
-                counterPreviewCents != null
-                  ? t('form.rateHint', {
-                      amount: formatCents(counterPreviewCents, transferAccount.currency),
-                    }) + (fee.trim() !== '' ? t('form.rateFeeNote', { currency }) : '')
-                  : undefined
-              }
-            >
-              <input
-                inputMode="decimal"
-                value={rate}
-                onChange={(e) => {
-                  setRateTouched(true);
-                  setRate(e.target.value);
-                }}
-                placeholder={refRate !== undefined ? Number(refRate.toPrecision(6)).toString() : ''}
-                aria-label={t('form.aria.rate')}
-              />
-            </Field>
-            {!rate && refRate === undefined && (
+            <div className="form-row">
+              <Field
+                label={t('form.label.rate', { from: currency, to: transferAccount.currency })}
+                hint={
+                  counterPreviewCents != null
+                    ? t('form.rateHint', {
+                        amount: formatCents(counterPreviewCents, transferAccount.currency),
+                      }) + (fee.trim() !== '' ? t('form.rateFeeNote', { currency }) : '')
+                    : undefined
+                }
+              >
+                <input
+                  inputMode="decimal"
+                  value={rate}
+                  onChange={(e) => {
+                    setRateTouched(true);
+                    setCounterTouched(false);
+                    setRate(e.target.value);
+                  }}
+                  placeholder={refRate !== undefined ? Number(refRate.toPrecision(6)).toString() : ''}
+                  aria-label={t('form.aria.rate')}
+                />
+              </Field>
+              <Field label={t('form.label.destinationAmount', { currency: transferAccount.currency })}>
+                <input
+                  inputMode="decimal"
+                  value={counterAmount}
+                  onChange={(e) => {
+                    setCounterAmount(e.target.value);
+                    setCounterTouched(true);
+                    setRateTouched(false);
+                    const c = dollarsToCents(e.target.value);
+                    if (Number.isFinite(c) && c > 0 && Number.isFinite(amountCents) && amountCents > 0) {
+                      setRate((c / amountCents).toPrecision(6));
+                    }
+                  }}
+                  placeholder={refRate !== undefined && Number.isFinite(amountCents) && amountCents > 0
+                    ? (convertCents(amountCents, refRate) / 100).toFixed(2)
+                    : ''}
+                  aria-label={t('form.aria.destinationAmount')}
+                />
+              </Field>
+            </div>
+            {!rate && !counterAmount && refRate === undefined && (
               <p className="hint-inline">{t('form.crossCurrency', { currency })}</p>
             )}
           </>

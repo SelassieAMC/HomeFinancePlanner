@@ -2139,6 +2139,61 @@ func TestConfirmConvertsForeignCurrencyBill(t *testing.T) {
 	}
 }
 
+// TestConfirmInverseAccountAmount pins the bill-side inverse FX entry: the
+// user only knows the final charged amount, so the rate derives from it and
+// the typed amount is the stored truth.
+func TestConfirmInverseAccountAmount(t *testing.T) {
+	ctx := context.Background()
+	accounts := newFakeAccountStore()
+	card, err := accounts.Create(ctx, domain.Account{Name: "Card", Type: domain.AccountCredit, Currency: "EUR"})
+	if err != nil {
+		t.Fatalf("seed card: %v", err)
+	}
+	txs := newFakeTxStore()
+	snap := eurSnapshot()
+	snap.Rates = map[string]float64{"COP": 4200}
+	svc, scanStore, _, _ := newTestBillServiceCustom(t,
+		map[string]string{settingsKeyBaseCurrency: "EUR"}, stubRateSource{snap: snap}, accounts, txs,
+		func(context.Context, []domain.ReceiptFile, domain.AIProvider, string) (domain.BillDraft, error) {
+			return domain.BillDraft{MarketName: "Exito", Currency: "COP", TotalCents: 84000}, nil
+		})
+
+	res, err := svc.Scan(ctx, scanFile(testImage()), "")
+	if err != nil {
+		t.Fatalf("Scan: %v", err)
+	}
+	waitFor(t, 2*time.Second, func() bool {
+		row, err := scanStore.GetByToken(ctx, res.ScanToken)
+		return err == nil && row.Status == domain.BillScanDone
+	})
+
+	cardID := card.ID
+	charged := int64(21) // what the card was actually billed
+	bill, err := svc.Confirm(ctx, res.ScanToken, domain.BillConfirmInput{
+		MarketName: "Exito", Currency: "COP", AccountID: &cardID,
+		Items:              []domain.BillItemDraft{{Name: "Cafe", Quantity: 1, UnitPriceCents: 84000}},
+		AccountAmountCents: &charged,
+	})
+	if err != nil {
+		t.Fatalf("Confirm inverse: %v", err)
+	}
+	tx := txs.items[1]
+	if tx.AccountAmountCents == nil || *tx.AccountAmountCents != 21 {
+		t.Errorf("account amount = %v; want the typed 21", tx.AccountAmountCents)
+	}
+	wantRate := float64(21) / float64(bill.TotalCents)
+	if tx.FxRate == nil || *tx.FxRate != wantRate {
+		t.Errorf("derived rate = %v; want %v", tx.FxRate, wantRate)
+	}
+
+	// account_amount_cents on a same-currency pair is refused.
+	if _, err := svc.Update(ctx, bill.ID, domain.BillConfirmInput{
+		MarketName: "Rewe", Currency: "EUR", AccountID: &cardID, AccountAmountCents: &charged,
+	}); !errors.Is(err, domain.ErrValidation) {
+		t.Errorf("account_amount_cents on same-currency pair = %v; want ErrValidation", err)
+	}
+}
+
 func TestExtractDraftFallsBackToBaseCurrency(t *testing.T) {
 	svc, scanStore, _, _ := newTestBillServiceCustom(t,
 		map[string]string{settingsKeyBaseCurrency: "EUR"}, nil, nil, nil,
@@ -2434,7 +2489,7 @@ func TestSyncBillTransactionUpdatesCurrency(t *testing.T) {
 		})
 
 	bill := domain.Bill{MarketName: "REWE", TotalCents: 300, Currency: "EUR"}
-	if err := svc.syncBillTransaction(context.Background(), created.ID, bill, 0, nil); err != nil {
+	if err := svc.syncBillTransaction(context.Background(), created.ID, bill, 0, nil, nil); err != nil {
 		t.Fatalf("syncBillTransaction: %v", err)
 	}
 	tx, _ := txs.GetByID(context.Background(), created.ID)
@@ -2458,7 +2513,7 @@ func TestSyncBillTransactionRepointsAccount(t *testing.T) {
 		})
 
 	bill := domain.Bill{MarketName: "REWE", TotalCents: 250, Currency: "EUR"}
-	if err := svc.syncBillTransaction(context.Background(), created.ID, bill, 7, nil); err != nil {
+	if err := svc.syncBillTransaction(context.Background(), created.ID, bill, 7, nil, nil); err != nil {
 		t.Fatalf("syncBillTransaction: %v", err)
 	}
 	tx, _ := txs.GetByID(context.Background(), created.ID)

@@ -166,6 +166,7 @@ export const bills: LocaleBundle = {
       fxRate: 'Exchange rate',
       convertedTotal: 'Charged ≈ {{amount}} from {{currency}}',
       fxRateHint: 'the rate your bank applies — edit it if it differs',
+      accountAmount: 'Charged ({{currency}})',
     },
     options: {
       wallet: 'Wallet (default)',
@@ -266,6 +267,8 @@ export const bills: LocaleBundle = {
       accountAria: 'Account to record the expense (wallet by default)',
       fxRateAria:
         'Exchange rate the paying bank applies — the bill total converts into the account currency',
+      accountAmountAria:
+        'Final amount charged in the paying account currency — the rate is derived from it',
       currencyAria: 'Bill currency',
       budgetAria: 'Budget the bill counts toward',
       bagAria: 'Bag the bill is spent out of',
@@ -447,6 +450,7 @@ export const bills: LocaleBundle = {
       fxRate: 'Wechselkurs',
       convertedTotal: 'Belastet ≈ {{amount}} aus {{currency}}',
       fxRateHint: 'der Kurs, den deine Bank ansetzt — bei Abweichung anpassen',
+      accountAmount: 'Belastet ({{currency}})',
     },
     options: {
       wallet: 'Wallet (Standard)',
@@ -547,6 +551,8 @@ export const bills: LocaleBundle = {
       accountAria: 'Konto, auf dem die Ausgabe erfasst wird (standardmäßig die Wallet)',
       fxRateAria:
         'Wechselkurs, den die zahlende Bank ansetzt — die Belegsumme wird in die Kontowährung umgerechnet',
+      accountAmountAria:
+        'Endgültiger Belastungsbetrag in der Kontowährung — der Kurs wird daraus abgeleitet',
       currencyAria: 'Belegwährung',
       budgetAria: 'Budget, auf das der Beleg angerechnet wird',
       bagAria: 'Umschlag, aus dem der Beleg ausgegeben wird',
@@ -728,6 +734,7 @@ export const bills: LocaleBundle = {
       fxRate: 'Tipo de cambio',
       convertedTotal: 'Cobrado ≈ {{amount}} desde {{currency}}',
       fxRateHint: 'el tipo que aplica tu banco — edítalo si difiere',
+      accountAmount: 'Cobrado ({{currency}})',
     },
     options: {
       wallet: 'Cartera (predeterminada)',
@@ -828,6 +835,8 @@ export const bills: LocaleBundle = {
       accountAria: 'Cuenta donde registrar el gasto (cartera por defecto)',
       fxRateAria:
         'Tipo de cambio que aplica el banco que paga — el total del recibo se convierte a la divisa de la cuenta',
+      accountAmountAria:
+        'Importe final cobrado en la divisa de la cuenta — el tipo se deriva de él',
       currencyAria: 'Divisa del recibo',
       budgetAria: 'Presupuesto al que cuenta el recibo',
       bagAria: 'Bolsillo del que se gasta el recibo',

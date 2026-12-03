@@ -62,6 +62,12 @@ export const prompts: LocaleBundle = {
         'This prompt is used by a process. After deletion the process falls back to the built-in default prompt.',
       unused: 'This prompt is not used by any process.',
     },
+    resetDialog: {
+      title: 'Reset to default?',
+      body: 'Reset “{{name}}” to the built-in default? Your custom text is overwritten.',
+      cancel: 'Cancel',
+      confirm: 'Reset',
+    },
     errors: {
       save: 'Failed to save prompt.',
       reset: 'Failed to reset prompt.',
@@ -128,6 +134,12 @@ export const prompts: LocaleBundle = {
         'Dieser Prompt wird von einem Prozess verwendet. Nach dem Löschen fällt der Prozess auf den eingebauten Standardprompt zurück.',
       unused: 'Dieser Prompt wird von keinem Prozess verwendet.',
     },
+    resetDialog: {
+      title: 'Auf Standard zurücksetzen?',
+      body: '„{{name}}“ auf den eingebauten Standard zurücksetzen? Dein eigener Text wird überschrieben.',
+      cancel: 'Abbrechen',
+      confirm: 'Zurücksetzen',
+    },
     errors: {
       save: 'Prompt konnte nicht gespeichert werden.',
       reset: 'Prompt konnte nicht zurückgesetzt werden.',
@@ -193,6 +205,12 @@ export const prompts: LocaleBundle = {
       used:
         'Este prompt lo usa un proceso. Tras eliminarlo, el proceso recurre al prompt por defecto incorporado.',
       unused: 'Este prompt no lo usa ningún proceso.',
+    },
+    resetDialog: {
+      title: '¿Restablecer al valor por defecto?',
+      body: '¿Restablecer «{{name}}» al valor por defecto incorporado? Tu texto personalizado se sobrescribe.',
+      cancel: 'Cancelar',
+      confirm: 'Restablecer',
     },
     errors: {
       save: 'No se pudo guardar el prompt.',

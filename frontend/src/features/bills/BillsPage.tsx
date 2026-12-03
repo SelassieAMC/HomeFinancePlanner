@@ -167,7 +167,7 @@ export function BillsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function saveEdit(accountId?: number, _createCardAccount?: boolean, fxRate?: number) {
+  async function saveEdit(accountId?: number, _createCardAccount?: boolean, fxRate?: number, accountAmountCents?: number) {
     if (!detail || !editDraft) return;
     setSaving(true);
     setEditError(null);
@@ -183,6 +183,7 @@ export function BillsPage() {
             card_last_digits: a.card_last_digits,
           })),
           fxRate,
+          accountAmountCents,
         ),
       );
       setDetail(updated);

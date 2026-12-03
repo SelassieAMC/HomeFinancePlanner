@@ -3712,6 +3712,25 @@ textarea:focus,
 
 .acct-group-title { margin: 0 0 0.5rem; font-size: 1rem; }
 
+/* Collapsible group header: a full-width button holding the name, the
+   per-currency subtotal and a caret. */
+.acct-group-toggle {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  width: 100%;
+  padding: 0;
+  background: none;
+  border: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.acct-group-toggle:hover { text-decoration: underline; }
+.acct-group-balance { opacity: 0.7; font-size: 0.9em; }
+.acct-group-caret { opacity: 0.55; }
+
 .group-manage-list { margin-top: 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
 
 .group-manage-row { display: flex; align-items: center; gap: 0.6rem; }

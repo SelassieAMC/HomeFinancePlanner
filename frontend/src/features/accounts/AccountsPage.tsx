@@ -6,7 +6,7 @@ import { accountGroupsApi, accountsApi } from '../../api/accounts';
 import { bagsApi } from '../../api/bags';
 import { settingsApi } from '../../api/settings';
 import type { Account, AccountGroup, AccountInput, AccountType } from '../../types/domain';
-import { formatCents, dollarsToCents } from '../../lib/money';
+import { formatCents, formatSignedCents, dollarsToCents } from '../../lib/money';
 import { COMMON_CURRENCIES, type CurrencyOption } from '../../lib/currencies';
 import { Button, Card, Spinner, ErrorMessage, EmptyState, ItemPanel, ItemPanels, Dialog, Field, ConfirmDialog } from '../../components/ui';
 
@@ -59,6 +59,21 @@ export function AccountsPage() {
   const [groupError, setGroupError] = useState<string | null>(null);
   const [renameId, setRenameId] = useState<number | null>(null);
   const [renameName, setRenameName] = useState('');
+  // Deleting a group only ungroups its accounts (mild) but still confirm-first:
+  // the folder is gone and the membership is not recoverable in one click.
+  const [confirmDeleteGroupId, setConfirmDeleteGroupId] = useState<number | null>(null);
+
+  // Account group sections are collapsible panels, collapsed by default (no
+  // persistence). The set holds the keys of the sections the user expanded.
+  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
+
+  const toggleGroup = (key: string) =>
+    setExpandedGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
 
   // Account delete is destructive (transactions, transfers, goals and bags
   // cascade with it) — confirm before the call.
@@ -187,11 +202,13 @@ export function AccountsPage() {
     }
   }
 
-  async function handleDeleteGroup(id: number) {
+  async function handleDeleteGroup() {
+    if (confirmDeleteGroupId === null) return;
     setGroupError(null);
     try {
-      await accountGroupsApi.remove(id);
-      if (groupId === id) setGroupId(0);
+      await accountGroupsApi.remove(confirmDeleteGroupId);
+      if (groupId === confirmDeleteGroupId) setGroupId(0);
+      setConfirmDeleteGroupId(null);
       await reloadAll();
     } catch (err) {
       setGroupError(err instanceof Error ? err.message : t('groups.errors.delete'));
@@ -506,7 +523,13 @@ export function AccountsPage() {
                   <Button variant="secondary" onClick={() => { setRenameId(g.id); setRenameName(g.name); }}>
                     {t('actions.edit')}
                   </Button>
-                  <Button variant="danger" onClick={() => handleDeleteGroup(g.id)}>
+                  <Button
+                    variant="danger"
+                    onClick={() => {
+                      setGroupError(null);
+                      setConfirmDeleteGroupId(g.id);
+                    }}
+                  >
                     {t('groups.delete')}
                   </Button>
                 </span>
@@ -519,14 +542,38 @@ export function AccountsPage() {
       {accounts.length === 0 ? (
         <EmptyState message={t('empty')} />
       ) : (
-        sections.map((s) => (
-          <section key={s.group?.id ?? -1} className="acct-group-section">
-            <h3 className="acct-group-title">
-              {s.group ? s.group.name : t('groups.ungrouped')}
-            </h3>
-            <ItemPanels>{s.items.map(renderAccount)}</ItemPanels>
-          </section>
-        ))
+        sections.map((s) => {
+          const key = s.group ? `g${s.group.id}` : 'ungrouped';
+          const expanded = expandedGroups.has(key);
+          // Per-currency subtotals — never a raw cross-currency sum (a group
+          // can mix currencies, and summing raw balances is the one mistake
+          // this layer bans).
+          const byCurrency = new Map<string, number>();
+          for (const a of s.items) {
+            byCurrency.set(a.currency, (byCurrency.get(a.currency) ?? 0) + a.balance_cents);
+          }
+          return (
+            <section key={s.group?.id ?? -1} className="acct-group-section">
+              <button
+                type="button"
+                className="acct-group-title acct-group-toggle"
+                aria-expanded={expanded}
+                onClick={() => toggleGroup(key)}
+              >
+                <span>{s.group ? s.group.name : t('groups.ungrouped')}</span>
+                <span className="acct-group-balance">
+                  {[...byCurrency.entries()]
+                    .map(([currency, cents]) => formatSignedCents(cents, currency))
+                    .join(' · ')}
+                </span>
+                <span className="acct-group-caret" aria-hidden="true">
+                  {expanded ? '▾' : '▸'}
+                </span>
+              </button>
+              {expanded && <ItemPanels>{s.items.map(renderAccount)}</ItemPanels>}
+            </section>
+          );
+        })
       )}
 
       {reconcilingId !== null && (
@@ -594,6 +641,23 @@ export function AccountsPage() {
             setDeleteError(null);
           }}
           onConfirm={handleDelete}
+        />
+      )}
+
+      {confirmDeleteGroupId !== null && (
+        <ConfirmDialog
+          title={t('groups.deleteConfirm.title')}
+          message={t('groups.deleteConfirm.body', {
+            name: groups.find((g) => g.id === confirmDeleteGroupId)?.name ?? '',
+          })}
+          confirmLabel={t('groups.deleteConfirm.confirm')}
+          cancelLabel={t('groups.deleteConfirm.cancel')}
+          error={groupError}
+          onCancel={() => {
+            setConfirmDeleteGroupId(null);
+            setGroupError(null);
+          }}
+          onConfirm={handleDeleteGroup}
         />
       )}
     </div>

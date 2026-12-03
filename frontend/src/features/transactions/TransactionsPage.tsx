@@ -241,6 +241,24 @@ export function TransactionsPage() {
   const transactions: Transaction[] = data ?? [];
   const categoryNames = new Map((categories.data ?? []).map((c) => [c.id, c.name]));
   const accountNames = new Map((accounts.data ?? []).map((a) => [a.id, a.name]));
+  const accountCurrencyById = new Map((accounts.data ?? []).map((a) => [a.id, a.currency]));
+
+  // Filter-scoped net sum (per currency, account-side fold): income +, expense
+  // −, transfers count BOTH legs so a same-currency transfer cancels (only the
+  // fee nets out) while a cross-currency one shows each side in its currency.
+  const headerTotals = new Map<string, number>();
+  for (const tx of transactions) {
+    if (tx.kind === 'transfer') {
+      const src = accountCurrencyById.get(tx.account_id) ?? tx.currency;
+      const dest = tx.counter_currency ?? accountCurrencyById.get(tx.counter_account_id ?? 0) ?? src;
+      headerTotals.set(src, (headerTotals.get(src) ?? 0) - (tx.amount_cents + (tx.fee_cents ?? 0)));
+      headerTotals.set(dest, (headerTotals.get(dest) ?? 0) + (tx.counter_amount_cents ?? tx.amount_cents));
+    } else {
+      const cur = accountCurrencyById.get(tx.account_id) ?? tx.currency;
+      const fold = tx.account_amount_cents ?? tx.amount_cents;
+      headerTotals.set(cur, (headerTotals.get(cur) ?? 0) + (tx.kind === 'income' ? fold : -fold));
+    }
+  }
   // The cascading bag dropdown's options: only the selected account's bags
   // (a bag lives on one account, so the bag filter narrows within it).
   const selectedBagAccount = accountFilter
@@ -427,6 +445,14 @@ export function TransactionsPage() {
                   </button>
                 ))}
               </div>
+              {transactions.length > 0 && headerTotals.size > 0 && (
+                <div className="filter-summary">
+                  <span className="stat-label">{t('filters.net')}</span>
+                  {[...headerTotals.entries()].map(([cur, cents]) => (
+                    <strong key={cur}>{formatSignedCents(cents, cur)}</strong>
+                  ))}
+                </div>
+              )}
             </>
           )}
           {registerId && registerError && <ErrorMessage message={registerError} />}
@@ -495,6 +521,13 @@ export function TransactionsPage() {
                                 cat ?? t('subtitle.uncategorized'),
                                 account,
                                 tx.bag_name || null,
+                                // Foreign-currency bill: the real money
+                                // movement is the account-side fold.
+                                tx.account_amount_cents != null && tx.account_amount_cents !== tx.amount_cents
+                                  ? t('subtitle.accountValue', {
+                                      amount: formatCents(tx.account_amount_cents, accountCurrencyById.get(tx.account_id) ?? tx.currency),
+                                    })
+                                  : null,
                               ]
                                 .filter(Boolean)
                                 .join(' · '),

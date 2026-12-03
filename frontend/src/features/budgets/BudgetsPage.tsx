@@ -81,6 +81,10 @@ export function BudgetsPage({ embedded = false }: { embedded?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<Budget | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  // Closing a monthly row ends its series irreversibly (no successor month) —
+  // confirm first. Envelopes stay a plain toggle (reopenable).
+  const [confirmClose, setConfirmClose] = useState<Budget | null>(null);
+  const [closeError, setCloseError] = useState<string | null>(null);
   // Expanded history per category_id: closed monthly rows revealed under the
   // current row of a recurring series.
   const [historyOpen, setHistoryOpen] = useState<Set<number>>(new Set());
@@ -219,6 +223,21 @@ export function BudgetsPage({ embedded = false }: { embedded?: boolean }) {
     }
   }
 
+  async function handleClose() {
+    if (!confirmClose) return;
+    setBusy(true);
+    setCloseError(null);
+    try {
+      await budgetsApi.setStatus(confirmClose.id, 'closed');
+      setConfirmClose(null);
+      reload();
+    } catch (err) {
+      setCloseError(err instanceof Error ? err.message : t('errors.update'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (loading) return <Spinner />;
   if (error) return <ErrorMessage message={error.message} />;
 
@@ -340,7 +359,14 @@ export function BudgetsPage({ embedded = false }: { embedded?: boolean }) {
                 icon={<IconCloseCircle />}
                 label={t('card.mark_finished')}
                 disabled={busy}
-                onClick={() => handleStatus(b.id, 'closed')}
+                onClick={() => {
+                  if (b.cadence === 'monthly') {
+                    setCloseError(null);
+                    setConfirmClose(b);
+                  } else {
+                    handleStatus(b.id, 'closed');
+                  }
+                }}
               />
             </>
           )}
@@ -613,6 +639,22 @@ export function BudgetsPage({ embedded = false }: { embedded?: boolean }) {
             setDeleteError(null);
           }}
           onConfirm={handleDelete}
+        />
+      )}
+
+      {confirmClose && (
+        <ConfirmDialog
+          title={t('closeConfirm.title', { month: monthTag(confirmClose.month ?? '') })}
+          message={t('closeConfirm.body')}
+          confirmLabel={t('closeConfirm.confirm')}
+          cancelLabel={t('closeConfirm.cancel')}
+          busy={busy}
+          error={closeError}
+          onCancel={() => {
+            setConfirmClose(null);
+            setCloseError(null);
+          }}
+          onConfirm={handleClose}
         />
       )}
 

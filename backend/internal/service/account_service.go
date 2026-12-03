@@ -229,6 +229,14 @@ type TransactionInput struct {
 	// reference rate is the default, but banks don't always follow it. Transfer
 	// only; must be > 0; refused when both accounts share a currency.
 	FxRate *float64
+	// CounterAmountCents is an inverse-entered final destination amount for a
+	// cross-currency transfer: the user only knows what the destination gained
+	// (the bank's own rate), so the rate is derived (rate = counter / amount).
+	// The typed amount is the stored truth; the derived rate a convenience,
+	// never re-applied. The UI sends one of FxRate/CounterAmountCents
+	// (last-touched wins); an explicit FxRate takes precedence if both arrive.
+	// Transfer only; must be > 0.
+	CounterAmountCents *int64
 	// BagID tags an expense as spent out of a reserve. Refused on income and
 	// transfer; expense-only, and the bag must belong to the transaction's
 	// own account and stay open.
@@ -406,6 +414,14 @@ func (s *TransactionService) build(ctx context.Context, in TransactionInput) (do
 			return domain.Transaction{}, validationError("fx_rate must be positive when given")
 		}
 	}
+	if in.CounterAmountCents != nil {
+		if in.Kind != domain.TransactionTransfer {
+			return domain.Transaction{}, validationError("counter_amount_cents is only valid on transfers")
+		}
+		if *in.CounterAmountCents <= 0 {
+			return domain.Transaction{}, validationError("counter_amount_cents must be positive when given")
+		}
+	}
 	// Bag tagging is a spending concept: income cannot spend a reserve and a
 	// transfer moves money, it does not spend it.
 	if in.BagID != nil && in.Kind != domain.TransactionExpense {
@@ -492,17 +508,31 @@ func (s *TransactionService) build(ctx context.Context, in TransactionInput) (do
 		counterID = in.CounterAccountID
 		feeCents = in.FeeCents
 		if counter.Currency != acc.Currency {
-			// Rate priority: the user's override wins, the FX snapshot follows.
+			// Rate priority: an explicit rate wins, then the inverse-entered
+			// destination amount (the user only knows what the destination
+			// gained), then the FX snapshot. The UI sends one of the two.
 			rate, ok := 0.0, false
+			inverseAmount := in.CounterAmountCents
 			if in.FxRate != nil {
 				rate, ok = *in.FxRate, true
+				inverseAmount = nil
+			} else if in.CounterAmountCents != nil {
+				rate = float64(*in.CounterAmountCents) / float64(in.AmountCents)
+				ok = true
 			} else if s.fx != nil {
 				if snap, serr := s.fx.Snapshot(ctx); serr == nil {
 					rate, ok = snap.Rate(acc.Currency, counter.Currency)
 				}
 			}
 			if ok {
-				converted := fx.ConvertCents(in.AmountCents, rate)
+				converted := int64(0)
+				if inverseAmount != nil {
+					// The user's typed destination amount is the stored truth;
+					// the derived rate is a convenience, not re-applied.
+					converted = *inverseAmount
+				} else {
+					converted = fx.ConvertCents(in.AmountCents, rate)
+				}
 				counterAmount = &converted
 				counterCurrency = counter.Currency
 				fxRate = &rate
@@ -510,9 +540,9 @@ func (s *TransactionService) build(ctx context.Context, in TransactionInput) (do
 				s.log.WarnContext(ctx, "transfer conversion degraded to 1:1 — no rate for currency pair",
 					"from", acc.Currency, "to", counter.Currency)
 			}
-		} else if in.FxRate != nil {
+		} else if in.FxRate != nil || in.CounterAmountCents != nil {
 			return domain.Transaction{}, validationError(
-				"fx_rate is only valid on transfers between accounts of different currencies")
+				"fx_rate/counter_amount_cents are only valid on transfers between accounts of different currencies")
 		}
 	}
 

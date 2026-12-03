@@ -78,6 +78,12 @@ export const accounts: LocaleBundle = {
       renameTitle: 'Rename group',
       memberCount_one: 'account',
       memberCount_other: 'accounts',
+      deleteConfirm: {
+        title: 'Delete group?',
+        body: 'Delete the group “{{name}}”? Its accounts stay — they only lose the folder.',
+        cancel: 'Cancel',
+        confirm: 'Delete',
+      },
       errors: {
         add: 'Failed to create group.',
         rename: 'Failed to rename group.',
@@ -161,6 +167,12 @@ export const accounts: LocaleBundle = {
       renameTitle: 'Gruppe umbenennen',
       memberCount_one: 'Konto',
       memberCount_other: 'Konten',
+      deleteConfirm: {
+        title: 'Gruppe löschen?',
+        body: 'Die Gruppe „{{name}}“ löschen? Ihre Konten bleiben — sie verlieren nur den Ordner.',
+        cancel: 'Abbrechen',
+        confirm: 'Löschen',
+      },
       errors: {
         add: 'Gruppe konnte nicht angelegt werden.',
         rename: 'Gruppe konnte nicht umbenannt werden.',
@@ -244,6 +256,12 @@ export const accounts: LocaleBundle = {
       renameTitle: 'Renombrar grupo',
       memberCount_one: 'cuenta',
       memberCount_other: 'cuentas',
+      deleteConfirm: {
+        title: '¿Eliminar grupo?',
+        body: '¿Eliminar el grupo «{{name}}»? Sus cuentas se quedan — solo pierden la carpeta.',
+        cancel: 'Cancelar',
+        confirm: 'Eliminar',
+      },
       errors: {
         add: 'No se pudo crear el grupo.',
         rename: 'No se pudo renombrar el grupo.',

@@ -769,6 +769,52 @@ func TestTransferFeeAndFxRate(t *testing.T) {
 	}
 }
 
+// TestTransferInverseCounterAmount pins the inverse FX entry: the user types
+// the final destination amount (the bank's own rate), so the rate is derived
+// from it and the typed amount is stored verbatim.
+func TestTransferInverseCounterAmount(t *testing.T) {
+	ctx := context.Background()
+	svc, _, _, _ := newTestTransactionService(t)
+	accounts, _ := svc.accounts.(*fakeAccountStore)
+	dest, err := accounts.Create(ctx, domain.Account{Name: "USD Bank", Type: domain.AccountChecking, Currency: "USD"})
+	if err != nil {
+		t.Fatalf("seed USD account: %v", err)
+	}
+	svc.fx = NewFXService(&fakeSettingsStore{data: map[string]string{}},
+		&fakeRateFetcher{snapshots: []domain.RateSnapshot{testSnapshot(time.Now().UTC())}}, nil)
+
+	in := validTransactionInput()
+	in.Kind = domain.TransactionTransfer
+	in.CounterAccountID = &dest.ID
+	in.CounterAmountCents = int64p(2500) // the destination actually received
+	created, err := svc.Create(ctx, in)
+	if err != nil {
+		t.Fatalf("create inverse transfer: %v", err)
+	}
+	if created.CounterAmountCents == nil || *created.CounterAmountCents != 2500 {
+		t.Errorf("counter amount = %v; want the typed 2500", created.CounterAmountCents)
+	}
+	wantRate := float64(2500) / float64(created.AmountCents)
+	if created.FxRate == nil || *created.FxRate != wantRate {
+		t.Errorf("derived rate = %v; want %v", created.FxRate, wantRate)
+	}
+
+	// counter_amount_cents is transfer-only and must be positive.
+	expense := validTransactionInput()
+	expense.CounterAmountCents = int64p(2500)
+	if _, err := svc.Create(ctx, expense); !errors.Is(err, domain.ErrValidation) {
+		t.Errorf("expense with counter_amount_cents = %v; want ErrValidation", err)
+	}
+	bad := int64(0)
+	neg := validTransactionInput()
+	neg.Kind = domain.TransactionTransfer
+	neg.CounterAccountID = &dest.ID
+	neg.CounterAmountCents = &bad
+	if _, err := svc.Create(ctx, neg); !errors.Is(err, domain.ErrValidation) {
+		t.Errorf("non-positive counter_amount_cents = %v; want ErrValidation", err)
+	}
+}
+
 // TestIncomeRefusesStoreAndKeepsCategory pins the kind-aware inputs: an
 // income carries a category from the income family but never a store — the
 // paying source is description material, not a market in the store catalogue.

@@ -147,6 +147,7 @@ export interface TransactionInput {
   counter_account_id?: number; // transfers only: destination account
   fee_cents?: number; // transfers only: bank fee in the source currency
   fx_rate?: number; // transfers only: user-overridden conversion rate
+  counter_amount_cents?: number; // transfers only: inverse-entered final destination amount
   bag_id?: number | null; // expenses only: tagged into one reserve
   items?: TransactionItemInput[];
 }
@@ -795,6 +796,10 @@ export interface BillConfirmInput {
   // doesn't follow the public reference. Omitted = convert from the snapshot;
   // refused when both currencies are the same.
   fx_rate?: number;
+  // Inverse-entered final amount in the paying account's currency — the rate
+  // is derived from it (rate = account_amount / total). Sent instead of
+  // fx_rate when the user typed the charged amount rather than the rate.
+  account_amount_cents?: number;
 }
 
 // --- Product name normalization (canonical name mapping memory) ------------

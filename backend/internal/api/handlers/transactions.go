@@ -13,18 +13,19 @@ import (
 type TransactionHandler struct{ Svc *service.TransactionService }
 
 type transactionRequest struct {
-	AccountID        int64                    `json:"account_id"`
-	CategoryID       *int64                   `json:"category_id"`
-	Kind             domain.TransactionKind   `json:"kind"`
-	AmountCents      int64                    `json:"amount_cents"`
-	Description      string                   `json:"description"`
-	Date             string                   `json:"date"`
-	StoreName        string                   `json:"store_name"`
-	CounterAccountID *int64                   `json:"counter_account_id"`  // transfers only: destination
-	FeeCents         *int64                   `json:"fee_cents,omitempty"` // transfers only: bank fee in the source currency
-	FxRate           *float64                 `json:"fx_rate,omitempty"`   // transfers only: user-overridden conversion rate
-	BagID            *int64                   `json:"bag_id,omitempty"`    // expenses only: spent out of this bag
-	Items            []transactionItemRequest `json:"items"`
+	AccountID          int64                    `json:"account_id"`
+	CategoryID         *int64                   `json:"category_id"`
+	Kind               domain.TransactionKind   `json:"kind"`
+	AmountCents        int64                    `json:"amount_cents"`
+	Description        string                   `json:"description"`
+	Date               string                   `json:"date"`
+	StoreName          string                   `json:"store_name"`
+	CounterAccountID   *int64                   `json:"counter_account_id"`             // transfers only: destination
+	FeeCents           *int64                   `json:"fee_cents,omitempty"`            // transfers only: bank fee in the source currency
+	FxRate             *float64                 `json:"fx_rate,omitempty"`              // transfers only: user-overridden conversion rate
+	CounterAmountCents *int64                   `json:"counter_amount_cents,omitempty"` // transfers only: inverse-entered final destination amount
+	BagID              *int64                   `json:"bag_id,omitempty"`               // expenses only: spent out of this bag
+	Items              []transactionItemRequest `json:"items"`
 }
 
 // transactionItemRequest is one item line of a manually entered transaction.
@@ -136,18 +137,19 @@ func (h *TransactionHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	t, err := h.Svc.Create(r.Context(), service.TransactionInput{
-		AccountID:        req.AccountID,
-		CategoryID:       req.CategoryID,
-		Kind:             req.Kind,
-		AmountCents:      req.AmountCents,
-		Description:      req.Description,
-		Date:             req.Date,
-		StoreName:        req.StoreName,
-		CounterAccountID: req.CounterAccountID,
-		FeeCents:         req.FeeCents,
-		FxRate:           req.FxRate,
-		BagID:            req.BagID,
-		Items:            transactionItemInputs(req.Items),
+		AccountID:          req.AccountID,
+		CategoryID:         req.CategoryID,
+		Kind:               req.Kind,
+		AmountCents:        req.AmountCents,
+		Description:        req.Description,
+		Date:               req.Date,
+		StoreName:          req.StoreName,
+		CounterAccountID:   req.CounterAccountID,
+		FeeCents:           req.FeeCents,
+		FxRate:             req.FxRate,
+		CounterAmountCents: req.CounterAmountCents,
+		BagID:              req.BagID,
+		Items:              transactionItemInputs(req.Items),
 	})
 	if err != nil {
 		respondServiceError(w, r, err)
@@ -168,18 +170,19 @@ func (h *TransactionHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	t, err := h.Svc.Update(r.Context(), id, service.TransactionInput{
-		AccountID:        req.AccountID,
-		CategoryID:       req.CategoryID,
-		Kind:             req.Kind,
-		AmountCents:      req.AmountCents,
-		Description:      req.Description,
-		Date:             req.Date,
-		StoreName:        req.StoreName,
-		CounterAccountID: req.CounterAccountID,
-		FeeCents:         req.FeeCents,
-		FxRate:           req.FxRate,
-		BagID:            req.BagID,
-		Items:            transactionItemInputs(req.Items),
+		AccountID:          req.AccountID,
+		CategoryID:         req.CategoryID,
+		Kind:               req.Kind,
+		AmountCents:        req.AmountCents,
+		Description:        req.Description,
+		Date:               req.Date,
+		StoreName:          req.StoreName,
+		CounterAccountID:   req.CounterAccountID,
+		FeeCents:           req.FeeCents,
+		FxRate:             req.FxRate,
+		CounterAmountCents: req.CounterAmountCents,
+		BagID:              req.BagID,
+		Items:              transactionItemInputs(req.Items),
 	})
 	if err != nil {
 		respondServiceError(w, r, err)
