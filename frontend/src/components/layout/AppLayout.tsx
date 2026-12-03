@@ -12,6 +12,7 @@ import {
 } from '../ui';
 import { useAuth } from '../../features/auth/AuthContext';
 import { UserAvatar } from './UserAvatar';
+import { NotificationBell } from './NotificationBell';
 
 // Mobile bottom tab bar: the three destinations that matter daily get tabs;
 // the rest live behind "More". The center button opens a speed dial with the
@@ -178,8 +179,12 @@ export function AppLayout() {
 
   return (
     <div className="app-layout">
-      {/* Top-right profile chip (fixed; visible on desktop and mobile). */}
-      <UserAvatar />
+      {/* Top-right actions (fixed; visible on desktop and mobile): the
+          due-soon notification bell and the profile chip. */}
+      <div className="topbar-actions">
+        <NotificationBell />
+        <UserAvatar />
+      </div>
       {/* Desktop navigation — hidden behind the tab bar on mobile. */}
       <aside className="sidebar">
         <div className="sidebar-brand">Home Finance Planner</div>

@@ -25,6 +25,7 @@ export {
   IconWallet,
   IconTag,
   IconGear,
+  IconBell,
 } from './IconButton';
 export { Card } from './Card';
 export { Spinner, ErrorMessage, EmptyState, Dialog, HelpNote, HelpHint } from './Feedback';

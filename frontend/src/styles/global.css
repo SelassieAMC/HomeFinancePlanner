@@ -3837,13 +3837,21 @@ textarea:focus,
   width: 100%;
 }
 
-/* Top-right profile chip. Fixed so it hugs the viewport corner over the page
-   content on both layouts; mobile pulls it inside the safe area. */
-.user-avatar-slot {
+/* Top-right actions (notification bell + profile chip). Fixed so the pair hugs
+   the viewport corner over the page content on both layouts; mobile pulls it
+   inside the safe area. */
+.topbar-actions {
   position: fixed;
   top: 1rem;
   right: 2rem;
   z-index: 80;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.user-avatar-slot {
+  position: relative;
 }
 
 .user-avatar-btn,
@@ -3885,6 +3893,165 @@ textarea:focus,
 .user-menu-img,
 .user-row-photo {
   object-fit: cover;
+}
+
+/* --- Header notification bell ------------------------------------------------ */
+/* The bell sits to the left of the profile chip inside .topbar-actions. */
+.notif-slot {
+  position: relative;
+}
+
+.notif-btn {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--hairline);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.notif-btn svg {
+  width: 18px;
+  height: 18px;
+}
+
+@media (hover: hover) {
+  .notif-btn:hover {
+    border-color: var(--border-strong);
+    color: var(--text);
+  }
+}
+
+.notif-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--negative);
+  color: #fff;
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  box-shadow: var(--shadow);
+}
+
+.notif-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 280px;
+  max-width: calc(100vw - 2rem);
+  padding: 0.4rem;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-raised);
+}
+
+.notif-head {
+  padding: 0.3rem 0.5rem 0.5rem;
+  border-bottom: 1px solid var(--hairline);
+  margin-bottom: 0.25rem;
+  font-weight: 600;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.notif-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.notif-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  padding: 0.55rem 0.5rem;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.notif-row:last-child {
+  border-bottom: none;
+}
+
+.notif-dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  margin-top: 0.4rem;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.notif-dot.danger {
+  background: var(--negative);
+}
+
+.notif-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  flex: 1;
+  min-width: 0;
+}
+
+.notif-name {
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.notif-sub {
+  color: var(--text-muted);
+  font-size: 0.78rem;
+}
+
+.notif-auto {
+  align-self: center;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-style: italic;
+  white-space: nowrap;
+}
+
+.notif-actions {
+  display: flex;
+  gap: 0.25rem;
+  align-self: center;
+}
+
+.notif-empty {
+  padding: 0.75rem 0.5rem;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+.notif-foot {
+  padding: 0.4rem 0.5rem 0.1rem;
+  border-top: 1px solid var(--hairline);
+  margin-top: 0.25rem;
+}
+
+.notif-foot a {
+  font-size: 0.85rem;
+  color: var(--accent-text);
 }
 
 .user-menu {
@@ -4068,7 +4235,7 @@ textarea:focus,
 }
 
 @media (max-width: 768px) {
-  .user-avatar-slot {
+  .topbar-actions {
     top: 0.65rem;
     right: calc(env(safe-area-inset-right) + 0.75rem);
   }
@@ -4081,7 +4248,8 @@ textarea:focus,
 @media (max-width: 480px) {
   .user-avatar-btn,
   .user-avatar-img,
-  .user-avatar-initials {
+  .user-avatar-initials,
+  .notif-btn {
     width: 32px;
     height: 32px;
   }

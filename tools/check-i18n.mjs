@@ -12,7 +12,7 @@ import { pathToFileURL } from 'node:url';
 const NSES = [
   'common', 'auth', 'settings', 'dashboard', 'accounts', 'transactions',
   'bills', 'budgets', 'goals', 'bags', 'planning', 'schedules', 'products',
-  'stores', 'cart', 'prompts',
+  'stores', 'cart', 'prompts', 'notifications',
 ];
 
 // Transpile frontend/src into a temp dir, then import the bundles as ESM.

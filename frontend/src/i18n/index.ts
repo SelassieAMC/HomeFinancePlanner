@@ -21,6 +21,7 @@ import { products } from './locales/products';
 import { stores } from './locales/stores';
 import { cart } from './locales/cart';
 import { prompts } from './locales/prompts';
+import { notifications } from './locales/notifications';
 import { DEFAULT_LOCALE, type LocaleBundle } from './core';
 
 // One entry per namespace file — a namespace is translated as a unit by one
@@ -42,6 +43,7 @@ const NAMESPACES: Record<string, LocaleBundle> = {
   stores,
   cart,
   prompts,
+  notifications,
 };
 
 const resources: Resource = {};
