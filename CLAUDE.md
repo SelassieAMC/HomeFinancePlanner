@@ -183,7 +183,13 @@ spend + all-time bill-line links, converted to base currency by
 sources = no carry for that pass, byte-equal legacy). Monthly evaluation
 bounds transaction spend to the row's own month (the `CategoryMonthSpend`
 bucketing) while explicit bill-line links stay all-time, so historical
-comparisons never re-evaluate old months against a changed amount; a carrying
+comparisons never re-evaluate old months against a changed amount. A bill
+(bill-level or per-line `budget_id`) attributes to a monthly row by month:
+when the bill's month differs from the attributed row's month (a bill edited
+after the lazy rollover closed its row), `resolveBillBudget` in
+`bill_service.go` re-points to the same category's row for the bill's month via
+`BudgetStore.GetMonthlyForMonth` (no row for that month → refusal with the
+month-mismatch named); closed envelopes still refuse ("finished"); a carrying
 row's remaining is `amount + carried − month spend` (open rows edit the cap
 and the flag; nil `carry_over` in the PUT leaves it untouched). **Envelope
 transfers** (migration 0044 `budget_transfers`, roadmap Phase 3 — MoneyWiz

@@ -65,6 +65,10 @@ type TransactionStore interface {
 type BudgetStore interface {
 	List(ctx context.Context) ([]domain.Budget, error)
 	GetByID(ctx context.Context, id int64) (domain.Budget, error)
+	// GetMonthlyForMonth returns the monthly budget row for one category and
+	// calendar month (the lazy rollover's successor/predecessor), or
+	// ErrNotFound when that month has no row for the series.
+	GetMonthlyForMonth(ctx context.Context, categoryID int64, month string) (domain.Budget, error)
 	Create(ctx context.Context, b domain.Budget) (domain.Budget, error)
 	Update(ctx context.Context, b domain.Budget) (domain.Budget, error)
 	Delete(ctx context.Context, id int64) error

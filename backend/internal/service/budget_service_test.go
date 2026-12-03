@@ -35,6 +35,15 @@ func (f *fakeBudgetStore) GetByID(_ context.Context, id int64) (domain.Budget, e
 	return domain.Budget{}, domain.ErrNotFound
 }
 
+func (f *fakeBudgetStore) GetMonthlyForMonth(_ context.Context, categoryID int64, month string) (domain.Budget, error) {
+	for _, b := range f.items {
+		if b.Cadence == domain.BudgetMonthly && b.CategoryID == categoryID && b.Month == month {
+			return b, nil
+		}
+	}
+	return domain.Budget{}, domain.ErrNotFound
+}
+
 func (f *fakeBudgetStore) Create(_ context.Context, b domain.Budget) (domain.Budget, error) {
 	b.ID = int64(len(f.items) + 1)
 	f.items = append(f.items, b)

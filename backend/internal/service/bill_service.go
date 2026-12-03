@@ -1085,6 +1085,33 @@ func (s *BillService) resolveProvider(ctx context.Context, providerID string) (d
 	return s.providers.DefaultBillProvider(ctx)
 }
 
+// resolveBillBudget maps an attributed budget to the row the bill should
+// actually count toward, given the bill's month. Envelopes have no month: a
+// closed ("finished") envelope refuses, an open one passes through. A monthly
+// row is month-scoped, so when its month differs from the bill's (a bill
+// edited after the lazy rollover closed its row) the attribution re-points to
+// the same category's row for the bill's month — the spend belongs to that
+// historical month. No such row exists → refuse with an actionable message.
+func (s *BillService) resolveBillBudget(ctx context.Context, b domain.Budget, billMonth string) (int64, error) {
+	if b.Cadence != domain.BudgetMonthly {
+		if b.Status == domain.BudgetClosed {
+			return 0, validationError("budget %d is closed and no longer accepts spend", b.ID)
+		}
+		return b.ID, nil
+	}
+	if b.Month == billMonth {
+		return b.ID, nil // matching row, open or closed (closed = normal rollover history)
+	}
+	target, err := s.budgets.GetMonthlyForMonth(ctx, b.CategoryID, billMonth)
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return 0, validationError("budget %d covers %s, not %s, and no budget for that month exists", b.ID, b.Month, billMonth)
+		}
+		return 0, fmt.Errorf("re-point budget %d to %s: %w", b.ID, billMonth, err)
+	}
+	return target.ID, nil
+}
+
 // buildBill validates the confirmed draft and turns it into a Bill ready for
 // persistence. The total is always computed from the edited lines minus the
 // bill-level global discount (VAT is already included in the prices); the
@@ -1106,6 +1133,7 @@ func (s *BillService) buildBill(ctx context.Context, in domain.BillConfirmInput,
 		// same rule the linked transaction already applies to its own date.
 		date = time.Now().Format("2006-01-02")
 	}
+	billMonth := date[:7] // YYYY-MM, for the month-aware budget acceptance below
 	currency := strings.ToUpper(strings.TrimSpace(in.Currency))
 	if currency == "" {
 		// Undetected/unset currency: the user's base currency is the best
@@ -1123,18 +1151,22 @@ func (s *BillService) buildBill(ctx context.Context, in domain.BillConfirmInput,
 
 	cardDigits := normalizeDigits(in.CardLastDigits)
 	// The bill-level budget is the default attribution for every line; items
-	// may override it per line (nil = inherit). Closed envelopes no longer
-	// accept spend. The same rule applies to bag tagging (existence + open
-	// state here; the account tie is checked by the caller, which knows the
-	// bill's expense account).
+	// may override it per line (nil = inherit). A closed envelope no longer
+	// accepts spend; a monthly row re-points to the same category's row for
+	// the bill's own month when the two differ. The same rule applies to bag
+	// tagging (existence + open state here; the account tie is checked by the
+	// caller, which knows the bill's expense account).
+	billBudgetID := in.BudgetID
 	if in.BudgetID != nil {
 		b, err := s.budgets.GetByID(ctx, *in.BudgetID)
 		if err != nil {
 			return domain.Bill{}, fmt.Errorf("validate budget_id: %w", err)
 		}
-		if b.Status == domain.BudgetClosed {
-			return domain.Bill{}, validationError("budget %d is closed and no longer accepts spend", b.ID)
+		resolved, err := s.resolveBillBudget(ctx, b, billMonth)
+		if err != nil {
+			return domain.Bill{}, err
 		}
+		billBudgetID = &resolved
 	}
 	if in.BagID != nil {
 		if s.bags == nil {
@@ -1179,14 +1211,17 @@ func (s *BillService) buildBill(ctx context.Context, in domain.BillConfirmInput,
 		if (!allowsNegative && it.UnitPriceCents < 0) || (!allowsNegative && it.DiscountCents < 0) {
 			return domain.Bill{}, validationError("prices for %q must not be negative", name)
 		}
-		if it.BudgetID != nil && (in.BudgetID == nil || *it.BudgetID != *in.BudgetID) {
+		itemBudgetID := it.BudgetID
+		if it.BudgetID != nil {
 			b, err := s.budgets.GetByID(ctx, *it.BudgetID)
 			if err != nil {
 				return domain.Bill{}, fmt.Errorf("validate budget for %q: %w", name, err)
 			}
-			if b.Status == domain.BudgetClosed {
-				return domain.Bill{}, validationError("budget %d is closed and no longer accepts spend", b.ID)
+			resolved, err := s.resolveBillBudget(ctx, b, billMonth)
+			if err != nil {
+				return domain.Bill{}, err
 			}
+			itemBudgetID = &resolved
 		}
 		// Per-line bag override (nil = the bill's bag): existence + open state.
 		if it.BagID != nil && (in.BagID == nil || *it.BagID != *in.BagID) {
@@ -1230,7 +1265,7 @@ func (s *BillService) buildBill(ctx context.Context, in domain.BillConfirmInput,
 			DiscountCents:  it.DiscountCents,
 			LineTotalCents: lineCents,
 			IsReturn:       isReturn,
-			BudgetID:       it.BudgetID,
+			BudgetID:       itemBudgetID,
 			BagID:          it.BagID,
 		})
 	}
@@ -1284,7 +1319,7 @@ func (s *BillService) buildBill(ctx context.Context, in domain.BillConfirmInput,
 		FileHash:           fileHash,
 		Files:              source.files,
 		ExtractedBy:        source.providerID,
-		BudgetID:           in.BudgetID,
+		BudgetID:           billBudgetID,
 		BagID:              in.BagID,
 		StoreID:            storeID,
 		Items:              items,

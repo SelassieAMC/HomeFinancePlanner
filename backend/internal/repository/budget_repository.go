@@ -54,6 +54,26 @@ func (r *BudgetRepository) GetByID(ctx context.Context, id int64) (domain.Budget
 	return b, nil
 }
 
+// GetMonthlyForMonth resolves the monthly row of one category's series for a
+// calendar month — the successor/predecessor the lazy rollover manages. A
+// bill dated in a month other than its currently-attributed row re-points to
+// this row (the spend belongs to that historical month).
+func (r *BudgetRepository) GetMonthlyForMonth(ctx context.Context, categoryID int64, month string) (domain.Budget, error) {
+	row := r.db.QueryRowContext(ctx, `
+		SELECT `+budgetColumns+`
+		FROM budgets
+		WHERE category_id = ? AND cadence = 'monthly' AND month = ?`, categoryID, month)
+
+	b, err := scanBudget(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.Budget{}, domain.ErrNotFound
+	}
+	if err != nil {
+		return domain.Budget{}, fmt.Errorf("get monthly budget %d/%s: %w", categoryID, month, err)
+	}
+	return b, nil
+}
+
 func (r *BudgetRepository) Create(ctx context.Context, b domain.Budget) (domain.Budget, error) {
 	now := time.Now().Unix()
 	var month any

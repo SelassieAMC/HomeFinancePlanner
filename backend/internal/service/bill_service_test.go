@@ -551,6 +551,23 @@ func newTestBillServiceWithProducts(t *testing.T, extractFn func(context.Context
 	return svc, scanStore, billStore, storeStore, catStore, products
 }
 
+// newTestBillServiceWithBudgets injects a budget store (the standard helper
+// passes nil — buildBill's budget validation is otherwise unreachable in tests).
+func newTestBillServiceWithBudgets(t *testing.T, budgets BudgetStore, extractFn func(context.Context, []domain.ReceiptFile, domain.AIProvider, string) (domain.BillDraft, error)) *BillService {
+	t.Helper()
+	scanStore := newFakeBillScanStore()
+	billStore := &fakeBillStore{}
+	storeStore := newFakeStoreStore()
+	catStore := &fakeCategoryStore{cats: map[int64]domain.Category{}}
+	products := newFakeProductStore()
+	extractor := &fakeBillExtractor{fn: extractFn}
+	settings := NewSettingsService(
+		&fakeSettingsStore{data: map[string]string{settingsKeyAIProviders: testProviderJSON()}},
+		passthroughBox{}, extractor)
+	return NewBillService(billStore, scanStore, extractor, settings,
+		nil, newFakeAccountStore(), catStore, storeStore, products, nil, budgets, nil, newFakeTxStore(), nil, t.TempDir(), nil, 5*time.Second, nil)
+}
+
 // waitFor polls until cond passes or the deadline hits (fail via t.Fatal).
 func waitFor(t *testing.T, timeout time.Duration, cond func() bool) {
 	t.Helper()
@@ -3482,5 +3499,112 @@ func TestConfirmResolvesProductsThroughMappings(t *testing.T) {
 	}
 	if links := mappings.links; len(links) != 0 {
 		t.Errorf("memory link rewritten: %v", links)
+	}
+}
+
+// A closed monthly row is normal rollover history, not "finished": a bill dated
+// in that row's own month stays on it (the bill-line link is an all-time
+// snapshot). When the bill's month differs — e.g. edited after the lazy rollover
+// closed the row — the attribution re-points to the same category's row for the
+// bill's month instead of refusing. This pins the 2026-12-01 bug where assigning
+// a budget to a bill item failed once the rollover had closed the row.
+func TestBuildBillClosedMonthlyBudgetAcceptsOwnMonth(t *testing.T) {
+	budgets := &fakeBudgetStore{items: []domain.Budget{
+		{ID: 5, CategoryID: 3, AmountCents: 50_000, Status: domain.BudgetClosed, Cadence: domain.BudgetMonthly, Month: "2026-10"},
+		{ID: 7, CategoryID: 3, AmountCents: 50_000, Status: domain.BudgetOpen, Cadence: domain.BudgetMonthly, Month: "2026-11"},
+		{ID: 6, CategoryID: 3, AmountCents: 20_000, Status: domain.BudgetClosed, Cadence: domain.BudgetEnvelope},
+	}}
+	svc := newTestBillServiceWithBudgets(t, budgets,
+		func(context.Context, []domain.ReceiptFile, domain.AIProvider, string) (domain.BillDraft, error) {
+			return domain.BillDraft{MarketName: "M"}, nil
+		})
+	ctx := context.Background()
+	items := []domain.BillItemDraft{{Name: "Cola", Quantity: 1, UnitPriceCents: 200, LineTotalCents: 200}}
+
+	// Closed monthly row in the bill's own month → stays on the row.
+	bill, err := svc.buildBill(ctx, domain.BillConfirmInput{
+		MarketName: "REWE", Currency: "EUR", Date: "2026-10-15", BudgetID: ptrInt64(5), Items: items,
+	}, &billScanSource{})
+	if err != nil {
+		t.Fatalf("matching-month closed monthly row must accept spend: %v", err)
+	}
+	if bill.BudgetID == nil || *bill.BudgetID != 5 {
+		t.Errorf("own-month attribution must stay on row 5, got %v", bill.BudgetID)
+	}
+
+	// Same row, bill dated the following month → re-points to November's row.
+	bill, err = svc.buildBill(ctx, domain.BillConfirmInput{
+		MarketName: "REWE", Currency: "EUR", Date: "2026-11-03", BudgetID: ptrInt64(5), Items: items,
+	}, &billScanSource{})
+	if err != nil {
+		t.Fatalf("mismatched-month closed monthly row must re-point: %v", err)
+	}
+	if bill.BudgetID == nil || *bill.BudgetID != 7 {
+		t.Errorf("mismatched month must re-point to row 7, got %v", bill.BudgetID)
+	}
+
+	// A closed envelope is "finished" → refused regardless of month.
+	if _, err := svc.buildBill(ctx, domain.BillConfirmInput{
+		MarketName: "REWE", Currency: "EUR", Date: "2026-10-15", BudgetID: ptrInt64(6), Items: items,
+	}, &billScanSource{}); err == nil {
+		t.Fatal("expected closed envelope to refuse spend")
+	}
+}
+
+// A monthly row with no successor/predecessor for the bill's month can't be
+// re-pointed — the refusal surfaces the month mismatch instead of silently
+// attributing to a row that isn't there.
+func TestBuildBillMonthlyBudgetNoTargetMonthRefuses(t *testing.T) {
+	budgets := &fakeBudgetStore{items: []domain.Budget{
+		{ID: 5, CategoryID: 3, AmountCents: 50_000, Status: domain.BudgetClosed, Cadence: domain.BudgetMonthly, Month: "2026-10"},
+	}}
+	svc := newTestBillServiceWithBudgets(t, budgets,
+		func(context.Context, []domain.ReceiptFile, domain.AIProvider, string) (domain.BillDraft, error) {
+			return domain.BillDraft{MarketName: "M"}, nil
+		})
+	ctx := context.Background()
+	items := []domain.BillItemDraft{{Name: "Cola", Quantity: 1, UnitPriceCents: 200, LineTotalCents: 200}}
+
+	if _, err := svc.buildBill(ctx, domain.BillConfirmInput{
+		MarketName: "REWE", Currency: "EUR", Date: "2026-11-03", BudgetID: ptrInt64(5), Items: items,
+	}, &billScanSource{}); err == nil {
+		t.Fatal("expected refusal when no monthly row exists for the bill's month")
+	}
+}
+
+// The per-line override path runs the same re-point rule.
+func TestBuildBillClosedMonthlyBudgetPerLineOverride(t *testing.T) {
+	budgets := &fakeBudgetStore{items: []domain.Budget{
+		{ID: 5, CategoryID: 3, AmountCents: 50_000, Status: domain.BudgetClosed, Cadence: domain.BudgetMonthly, Month: "2026-10"},
+		{ID: 7, CategoryID: 3, AmountCents: 50_000, Status: domain.BudgetOpen, Cadence: domain.BudgetMonthly, Month: "2026-11"},
+	}}
+	svc := newTestBillServiceWithBudgets(t, budgets,
+		func(context.Context, []domain.ReceiptFile, domain.AIProvider, string) (domain.BillDraft, error) {
+			return domain.BillDraft{MarketName: "M"}, nil
+		})
+	ctx := context.Background()
+
+	// Per-line override to a closed monthly row in the bill's own month.
+	bill, err := svc.buildBill(ctx, domain.BillConfirmInput{
+		MarketName: "REWE", Currency: "EUR", Date: "2026-10-15",
+		Items: []domain.BillItemDraft{{Name: "Cola", Quantity: 1, UnitPriceCents: 200, LineTotalCents: 200, BudgetID: ptrInt64(5)}},
+	}, &billScanSource{})
+	if err != nil {
+		t.Fatalf("per-line matching-month closed monthly row must accept spend: %v", err)
+	}
+	if bill.Items[0].BudgetID == nil || *bill.Items[0].BudgetID != 5 {
+		t.Errorf("per-line own-month attribution must stay on row 5, got %v", bill.Items[0].BudgetID)
+	}
+
+	// Per-line override, bill dated the following month → re-points to row 7.
+	bill, err = svc.buildBill(ctx, domain.BillConfirmInput{
+		MarketName: "REWE", Currency: "EUR", Date: "2026-11-03",
+		Items: []domain.BillItemDraft{{Name: "Cola", Quantity: 1, UnitPriceCents: 200, LineTotalCents: 200, BudgetID: ptrInt64(5)}},
+	}, &billScanSource{})
+	if err != nil {
+		t.Fatalf("per-line mismatched-month closed monthly row must re-point: %v", err)
+	}
+	if bill.Items[0].BudgetID == nil || *bill.Items[0].BudgetID != 7 {
+		t.Errorf("per-line mismatched month must re-point to row 7, got %v", bill.Items[0].BudgetID)
 	}
 }
