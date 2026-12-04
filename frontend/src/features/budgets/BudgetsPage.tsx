@@ -85,9 +85,9 @@ export function BudgetsPage({ embedded = false }: { embedded?: boolean }) {
   // confirm first. Envelopes stay a plain toggle (reopenable).
   const [confirmClose, setConfirmClose] = useState<Budget | null>(null);
   const [closeError, setCloseError] = useState<string | null>(null);
-  // Expanded history per category_id: closed monthly rows revealed under the
-  // current row of a recurring series.
-  const [historyOpen, setHistoryOpen] = useState<Set<number>>(new Set());
+  // Per-category history modal (same pattern as bags/schedules): the closed
+  // monthly rows of one category's series, shown in a Dialog.
+  const [historyOf, setHistoryOf] = useState<{ categoryId: number; name: string } | null>(null);
 
   function openEdit(b: Budget) {
     setEditing(b);
@@ -270,25 +270,16 @@ export function BudgetsPage({ embedded = false }: { embedded?: boolean }) {
     (b) => b.cadence !== 'monthly' || b.status === 'open',
   );
 
-  const toggleHistory = (categoryId: number) =>
-    setHistoryOpen((prev) => {
-      const next = new Set(prev);
-      if (next.has(categoryId)) next.delete(categoryId);
-      else next.add(categoryId);
-      return next;
-    });
-
-  const renderRow = (b: Budget, isHistory = false) => {
+  const renderRow = (b: Budget) => {
     const lifetime = lifetimeSpentByBudget.get(b.id) ?? 0;
     // A carrying monthly row's available money is cap + running carry
     // (deficits negative) − month spend.
     const carried = b.carry_over ? b.carried_cents ?? 0 : 0;
     const available = b.amount_cents + carried - lifetime;
-    const history =
-      !isHistory && b.cadence === 'monthly' && b.status === 'open'
-        ? (monthlyClosedByCat.get(b.category_id) ?? [])
-        : [];
-    const showHistory = history.length > 0;
+    const showHistory =
+      b.cadence === 'monthly' &&
+      b.status === 'open' &&
+      (monthlyClosedByCat.get(b.category_id) ?? []).length > 0;
     return (
       <tr key={b.id}>
         <td>
@@ -339,7 +330,7 @@ export function BudgetsPage({ embedded = false }: { embedded?: boolean }) {
           />
         </td>
         <td className="cell-actions">
-          {!isHistory && b.status !== 'closed' && (
+          {b.status !== 'closed' && (
             <>
               {b.cadence === 'monthly' && (
                 <IconButton
@@ -370,7 +361,7 @@ export function BudgetsPage({ embedded = false }: { embedded?: boolean }) {
               />
             </>
           )}
-          {!isHistory && b.status === 'closed' && (
+          {b.status === 'closed' && (
             <IconButton
               icon={<IconReopen />}
               label={t('card.reopen')}
@@ -378,24 +369,27 @@ export function BudgetsPage({ embedded = false }: { embedded?: boolean }) {
               onClick={() => handleStatus(b.id, 'open')}
             />
           )}
-          {!isHistory && (
-            <IconButton
-              icon={<IconTrash />}
-              label={t('card.delete')}
-              variant="danger"
-              disabled={busy}
-              onClick={() => {
-                setDeleteError(null);
-                setConfirmDelete(b);
-              }}
-            />
-          )}
+          <IconButton
+            icon={<IconTrash />}
+            label={t('card.delete')}
+            variant="danger"
+            disabled={busy}
+            onClick={() => {
+              setDeleteError(null);
+              setConfirmDelete(b);
+            }}
+          />
           {showHistory && (
             <IconButton
               icon={<IconHistory />}
               label={t('card.history')}
               disabled={busy}
-              onClick={() => toggleHistory(b.category_id)}
+              onClick={() =>
+                setHistoryOf({
+                  categoryId: b.category_id,
+                  name: categoryNames.get(b.category_id) ?? `#${b.category_id}`,
+                })
+              }
             />
           )}
         </td>
@@ -475,19 +469,7 @@ export function BudgetsPage({ embedded = false }: { embedded?: boolean }) {
               </tr>
             </thead>
             <tbody>
-              {visibleBudgets.flatMap((b) => {
-                const rows = [renderRow(b)];
-                if (
-                  b.cadence === 'monthly' &&
-                  b.status === 'open' &&
-                  historyOpen.has(b.category_id)
-                ) {
-                  for (const h of monthlyClosedByCat.get(b.category_id) ?? []) {
-                    rows.push(renderRow(h, true));
-                  }
-                }
-                return rows;
-              })}
+              {visibleBudgets.map((b) => renderRow(b))}
             </tbody>
           </table>
         </div>
@@ -658,6 +640,24 @@ export function BudgetsPage({ embedded = false }: { embedded?: boolean }) {
         />
       )}
 
+      {historyOf && (
+        <Dialog
+          title={t('history.title', { name: historyOf.name })}
+          onClose={() => setHistoryOf(null)}
+        >
+          <BudgetHistoryList
+            rows={monthlyClosedByCat.get(historyOf.categoryId) ?? []}
+            currency={currency}
+            lifetimeByBudget={lifetimeSpentByBudget}
+          />
+          <div className="dialog-actions">
+            <Button variant="secondary" onClick={() => setHistoryOf(null)}>
+              {t('history.close')}
+            </Button>
+          </div>
+        </Dialog>
+      )}
+
       {(transferHistory.data ?? []).length > 0 && (
         <Card title={t('transfer.history_title')}>
           <div className="table-scroll">
@@ -732,5 +732,50 @@ function BudgetStatusCell({
       <span className={over ? 'budget-dot over' : 'budget-dot'} aria-hidden="true" />
       {over ? label : <span className="ok">{label}</span>}
     </span>
+  );
+}
+
+/** One category's closed monthly rows — the series history, newest month
+ *  first (the same per-element modal pattern as schedules/bags). Read-only:
+ *  a closed row's amount is settled history, reopened only from the list row. */
+function BudgetHistoryList({
+  rows,
+  currency,
+  lifetimeByBudget,
+}: {
+  rows: Budget[];
+  currency: string;
+  lifetimeByBudget: Map<number, number>;
+}) {
+  const { t } = useTranslation('budgets');
+  return (
+    <div className="budget-list">
+      {[...rows]
+        .sort((a, b) => (b.month ?? '').localeCompare(a.month ?? ''))
+        .map((b) => {
+          const lifetime = lifetimeByBudget.get(b.id) ?? 0;
+          const carried = b.carry_over ? b.carried_cents ?? 0 : 0;
+          const available = b.amount_cents + carried - lifetime;
+          return (
+            <div key={b.id} className="budget-card">
+              <div className="budget-head">
+                <span className="budget-dot closed" aria-hidden="true" />
+                <span className="budget-name">{monthTag(b.month ?? '')}</span>
+                <span className="badge">{t('table.closed')}</span>
+                <span className="budget-amounts">
+                  {formatCents(lifetime, currency)}
+                  <span className="cell-muted"> / {formatCents(b.amount_cents, currency)}</span>
+                </span>
+              </div>
+              <div className="budget-status">
+                {available < 0
+                  ? t('card.over_by', { amount: formatCents(-available, currency) })
+                  : t('card.left', { amount: formatCents(available, currency) })}
+                {carried !== 0 && ` · ${t('card.carried', { amount: formatCents(carried, currency) })}`}
+              </div>
+            </div>
+          );
+        })}
+    </div>
   );
 }

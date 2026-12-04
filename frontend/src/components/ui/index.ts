@@ -13,7 +13,6 @@ export {
   IconWithdraw,
   IconMoveBetween,
   IconSliders,
-  IconLedger,
   IconCloseCircle,
   IconReopen,
   IconCheck,

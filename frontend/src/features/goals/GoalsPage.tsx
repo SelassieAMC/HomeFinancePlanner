@@ -4,7 +4,7 @@ import { useAsync } from '../../hooks/useAsync';
 import { goalsApi } from '../../api/goals';
 import { accountsApi } from '../../api/accounts';
 import { bagsApi } from '../../api/bags';
-import { dollarsToCents, formatCents } from '../../lib/money';
+import { dollarsToCents, formatCents, formatSignedCents } from '../../lib/money';
 import type { GoalStatus, GoalInput } from '../../types/domain';
 import {
   Button,
@@ -16,6 +16,7 @@ import {
   Spinner,
   IconButton,
   IconEdit,
+  IconHistory,
   IconTrash,
   ProgressBar,
 } from '../../components/ui';
@@ -30,6 +31,16 @@ export interface GoalBagOption {
   account_id: number;
   account_name: string;
   currency: string;
+}
+
+/** One row of a goal's history modal — normalized from the tracked bag's
+ *  allocation ledger or the tracked account's register (goals have no stored
+ *  history of their own: progress is derived from the tracked balance). */
+interface GoalHistoryEntry {
+  date: string;
+  label: string;
+  amountCents: number; // signed (fund/income +, withdraw/expense −)
+  detail?: string;
 }
 
 // Goals are named savings targets tracked against one account — or one bag.
@@ -53,6 +64,12 @@ export function GoalsPage({ embedded = false }: { embedded?: boolean }) {
   const [confirmDelete, setConfirmDelete] = useState<GoalStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [pageError, setPageError] = useState<string | null>(null);
+  // Per-goal history modal (same pattern as schedules/budgets/bags): null =
+  // closed; entries null = still loading the tracked ledger/register.
+  const [historyOf, setHistoryOf] = useState<{
+    goal: GoalStatus;
+    entries: GoalHistoryEntry[] | null;
+  } | null>(null);
 
   const bagOptions: GoalBagOption[] = (bagsOverview.data?.accounts ?? []).flatMap(
     (acct) =>
@@ -115,6 +132,37 @@ export function GoalsPage({ embedded = false }: { embedded?: boolean }) {
       setPageError(err instanceof Error ? err.message : t('errors.delete'));
     } finally {
       setBusy(false);
+    }
+  }
+
+  /** Opens one goal's history — the tracked account's register or the tracked
+   *  bag's allocation ledger (the movements that actually move its progress).
+   *  Goals carry no history of their own: progress is derived per read. */
+  async function openHistory(g: GoalStatus) {
+    setHistoryOf({ goal: g, entries: null });
+    try {
+      let entries: GoalHistoryEntry[];
+      if (g.bag_id != null) {
+        const rows = await bagsApi.allocations(g.bag_id);
+        entries = rows.map((a) => ({
+          date: a.date,
+          label: t(`history.kinds.${a.kind}`),
+          amountCents: a.amount_cents,
+          detail: a.note || undefined,
+        }));
+      } else {
+        const ledger = await accountsApi.ledger(g.account_id, 100);
+        entries = ledger.entries.map((e) => ({
+          date: e.date,
+          label: e.description || t('history.activity'),
+          amountCents: e.change_cents,
+          detail: t('history.balance', { amount: formatCents(e.running_balance_cents, g.currency) }),
+        }));
+      }
+      setHistoryOf({ goal: g, entries });
+    } catch (err) {
+      setPageError(err instanceof Error ? err.message : t('errors.reload'));
+      setHistoryOf(null);
     }
   }
 
@@ -255,6 +303,11 @@ export function GoalsPage({ embedded = false }: { embedded?: boolean }) {
                     </td>
                     <td className="cell-actions">
                       <IconButton
+                        icon={<IconHistory />}
+                        label={t('card.history')}
+                        onClick={() => void openHistory(g)}
+                      />
+                      <IconButton
                         icon={<IconEdit />}
                         label={t('card.edit')}
                         onClick={() => setEditing(g)}
@@ -296,6 +349,24 @@ export function GoalsPage({ embedded = false }: { embedded?: boolean }) {
             </Button>
             <Button variant="danger" onClick={handleDelete} disabled={busy}>
               {busy ? t('delete.deleting') : t('delete.confirm')}
+            </Button>
+          </div>
+        </Dialog>
+      )}
+
+      {historyOf && (
+        <Dialog
+          title={t('history.title', { name: historyOf.goal.name })}
+          onClose={() => setHistoryOf(null)}
+        >
+          {historyOf.entries === null ? (
+            <Spinner />
+          ) : (
+            <GoalHistoryList entries={historyOf.entries} currency={historyOf.goal.currency} />
+          )}
+          <div className="dialog-actions">
+            <Button variant="secondary" onClick={() => setHistoryOf(null)}>
+              {t('history.close')}
             </Button>
           </div>
         </Dialog>
@@ -441,5 +512,34 @@ function GoalEditForm({
         </Button>
       </div>
     </form>
+  );
+}
+
+/** One goal's history read — the tracked account's register or the tracked
+ *  bag's allocation ledger, newest first. Read-only: the movements live in
+ *  the account/bag, never on the goal row. */
+function GoalHistoryList({
+  entries,
+  currency,
+}: {
+  entries: GoalHistoryEntry[];
+  currency: string;
+}) {
+  const { t } = useTranslation('goals');
+  if (entries.length === 0) return <EmptyState message={t('history.empty')} />;
+  return (
+    <div className="budget-list">
+      {entries.map((e, i) => (
+        <div key={i} className="budget-card">
+          <div className="budget-head">
+            <span className="budget-dot" aria-hidden="true" />
+            <span className="budget-name">{e.label}</span>
+            <span className="cell-muted">{e.date}</span>
+            <span className="budget-amounts">{formatSignedCents(e.amountCents, currency)}</span>
+          </div>
+          {e.detail && <div className="budget-status">{e.detail}</div>}
+        </div>
+      ))}
+    </div>
   );
 }

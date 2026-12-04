@@ -28,7 +28,7 @@ import {
   IconCloseCircle,
   IconEdit,
   IconFund,
-  IconLedger,
+  IconHistory,
   IconMoveBetween,
   IconReopen,
   IconSliders,
@@ -401,7 +401,7 @@ export function BagsPage({ embedded = false }: { embedded?: boolean }) {
                               </>
                             )}
                             <IconButton
-                              icon={<IconLedger />}
+                              icon={<IconHistory />}
                               label={t('actions.ledger')}
                               disabled={busy}
                               onClick={() => void openHistory(b)}

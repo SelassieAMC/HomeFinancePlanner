@@ -43,6 +43,20 @@ export const goals: LocaleBundle = {
       to_go_by: '{{amount}} to go · by {{date}}',
       edit: 'Edit',
       delete: 'Delete',
+      history: 'History',
+    },
+    history: {
+      title: 'History of {{name}}',
+      close: 'Close',
+      empty: 'No history yet.',
+      activity: 'Transaction',
+      balance: 'Balance {{amount}}',
+      kinds: {
+        fund: 'Funded',
+        withdraw: 'Withdrawn',
+        adjust: 'Adjusted',
+        rebalance: 'Rebalanced',
+      },
     },
     edit: {
       title: 'Edit goal',
@@ -71,6 +85,7 @@ export const goals: LocaleBundle = {
       create: 'Failed to create goal.',
       delete: 'Failed to delete goal.',
       save: 'Failed to save the goal.',
+      reload: 'Failed to load history.',
     },
   },
   de: {
@@ -113,6 +128,20 @@ export const goals: LocaleBundle = {
       to_go_by: '{{amount}} offen · bis {{date}}',
       edit: 'Bearbeiten',
       delete: 'Löschen',
+      history: 'Verlauf',
+    },
+    history: {
+      title: 'Verlauf von {{name}}',
+      close: 'Schließen',
+      empty: 'Noch kein Verlauf.',
+      activity: 'Buchung',
+      balance: 'Saldo {{amount}}',
+      kinds: {
+        fund: 'Eingezahlt',
+        withdraw: 'Entnommen',
+        adjust: 'Angepasst',
+        rebalance: 'Umverteilt',
+      },
     },
     edit: {
       title: 'Ziel bearbeiten',
@@ -141,6 +170,7 @@ export const goals: LocaleBundle = {
       create: 'Ziel konnte nicht erstellt werden.',
       delete: 'Ziel konnte nicht gelöscht werden.',
       save: 'Ziel konnte nicht gespeichert werden.',
+      reload: 'Verlauf konnte nicht geladen werden.',
     },
   },
   es: {
@@ -183,6 +213,20 @@ export const goals: LocaleBundle = {
       to_go_by: 'Faltan {{amount}} · para el {{date}}',
       edit: 'Editar',
       delete: 'Eliminar',
+      history: 'Historial',
+    },
+    history: {
+      title: 'Historial de {{name}}',
+      close: 'Cerrar',
+      empty: 'Aún no hay historial.',
+      activity: 'Transacción',
+      balance: 'Saldo {{amount}}',
+      kinds: {
+        fund: 'Aportado',
+        withdraw: 'Retirado',
+        adjust: 'Ajustado',
+        rebalance: 'Reequilibrado',
+      },
     },
     edit: {
       title: 'Editar meta',
@@ -211,6 +255,7 @@ export const goals: LocaleBundle = {
       create: 'No se pudo crear la meta.',
       delete: 'No se pudo eliminar la meta.',
       save: 'No se pudo guardar la meta.',
+      reload: 'No se pudo cargar el historial.',
     },
   },
 };

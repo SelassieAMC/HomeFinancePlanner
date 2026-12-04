@@ -40,6 +40,7 @@ import {
   IconChevronLeft,
   IconChevronRight,
   IconEdit,
+  IconHistory,
   IconInfo,
   IconTrash,
 } from '../../components/ui';
@@ -130,11 +131,6 @@ interface ContextLookup {
 export function SchedulesPage({ embedded = false }: { embedded?: boolean }) {
   const { t } = useTranslation('schedules');
   const schedules = useAsync(() => schedulesApi.list(), []);
-  const runs = useAsync(
-    () =>
-      schedulesApi.runs({ status: ['pending', 'applied', 'dismissed', 'skipped'], limit: 200 }),
-    [],
-  );
   // The occurrences register: one month at a time (MoneyWiz-style paging).
   // An empty string means the server's current month; the arrows shift it.
   const [registerMonth, setRegisterMonth] = useState('');
@@ -152,7 +148,13 @@ export function SchedulesPage({ embedded = false }: { embedded?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
-  const [showHistory, setShowHistory] = useState(false);
+  // The per-schedule history modal (like bags' ledger): null = closed; rows
+  // null = still loading the schedule's run history.
+  const [historyOf, setHistoryOf] = useState<{
+    actionId: number;
+    name: string;
+    rows: ScheduleRunView[] | null;
+  } | null>(null);
 
   const lookup = useMemo<ContextLookup>(() => {
     const accById = new Map((accounts.data ?? []).map((a) => [a.id, a]));
@@ -184,8 +186,6 @@ export function SchedulesPage({ embedded = false }: { embedded?: boolean }) {
   }, [accounts.data, bags.data, baseCurrency.data, t]);
 
   const today = todayISO();
-  const allRuns = runs.data ?? [];
-  const historyRows = allRuns.filter((r) => r.status !== 'pending');
 
   /** Human sentence describing the payload — used in the schedule list and the
    *  apply confirmation, so the user always sees what a click writes. */
@@ -247,9 +247,9 @@ export function SchedulesPage({ embedded = false }: { embedded?: boolean }) {
     return t('apply.record', { kind: kindWord, summary: payloadSummary(run.schedule, lookup) });
   }
 
-  /** Any state change that touches runs also repaints the payables card. */
-  async function reloadRuns() {
-    await Promise.all([runs.reload(), payables.reload()]);
+  /** Any state change that touches runs repaints the payables card. */
+  async function reloadPayables() {
+    await payables.reload();
   }
 
   async function handleApplyConfirm(run: ScheduleRunView | null) {
@@ -259,7 +259,7 @@ export function SchedulesPage({ embedded = false }: { embedded?: boolean }) {
     try {
       await schedulesApi.applyRun(run.id);
       setConfirmApply(null);
-      await reloadRuns();
+      await reloadPayables();
     } catch (err) {
       setPageError(err instanceof Error ? err.message : t('errors.apply'));
     } finally {
@@ -272,7 +272,7 @@ export function SchedulesPage({ embedded = false }: { embedded?: boolean }) {
     setPageError(null);
     try {
       await (action === 'dismiss' ? schedulesApi.dismissRun(run.id) : schedulesApi.skipRun(run.id));
-      await reloadRuns();
+      await reloadPayables();
     } catch (err) {
       setPageError(err instanceof Error ? err.message : t('errors.update'));
     } finally {
@@ -289,7 +289,7 @@ export function SchedulesPage({ embedded = false }: { embedded?: boolean }) {
       setConfirmDelete(null);
       setFormError(null);
       await schedules.reload();
-      await reloadRuns();
+      await reloadPayables();
     } catch (err) {
       // Delete always succeeds with real access errors only — keep the
       // dialog open and put the message where the button sits.
@@ -307,7 +307,7 @@ export function SchedulesPage({ embedded = false }: { embedded?: boolean }) {
       await schedulesApi.archive(confirmArchive.id);
       setConfirmArchive(null);
       await schedules.reload();
-      await reloadRuns();
+      await reloadPayables();
     } catch (err) {
       setPageError(err instanceof Error ? err.message : t('errors.archive'));
     } finally {
@@ -319,6 +319,27 @@ export function SchedulesPage({ embedded = false }: { embedded?: boolean }) {
     setShowForm(false);
     setEditing(null);
     setFormError(null);
+  }
+
+  /** Opens one schedule's history (bags-ledger pattern): fetch its applied /
+   *  dismissed / skipped runs on demand and show them read-only. `once`
+   *  schedules never reach here — their single movement is already a normal
+   *  transaction in activity view, so the row carries no history button. */
+  async function openHistory(it: Payable) {
+    setHistoryOf({ actionId: it.action_id, name: it.name, rows: null });
+    try {
+      const rows = await schedulesApi.runs({
+        action_id: it.action_id,
+        status: ['applied', 'dismissed', 'skipped'],
+        limit: 200,
+      });
+      setHistoryOf((prev) =>
+        prev && prev.actionId === it.action_id ? { ...prev, rows } : prev,
+      );
+    } catch (err) {
+      setPageError(err instanceof Error ? err.message : t('errors.update'));
+      setHistoryOf(null);
+    }
   }
 
   if (schedules.loading || accounts.loading || bags.loading) return <Spinner />;
@@ -375,15 +396,13 @@ export function SchedulesPage({ embedded = false }: { embedded?: boolean }) {
         today={today}
         busy={payables.loading || busy}
         describe={(p) => payloadSummary(p, lookup)}
-        historyRows={historyRows}
-        showHistory={showHistory}
-        onToggleHistory={() => setShowHistory(!showHistory)}
         onAdd={() => { setFormError(null); setShowForm(true); }}
         onApply={(it) => setConfirmApply(runOf(it))}
         onRunAction={(it, action) => handleRunAction(runOf(it), action)}
         onEdit={(it) => { setFormError(null); setEditing(planOf(it)); }}
         onArchive={(it) => setConfirmArchive(planOf(it))}
         onDelete={(it) => setConfirmDelete(planOf(it))}
+        onHistory={(it) => void openHistory(it)}
         onShift={(delta) => setRegisterMonth(shiftMonth(payables.data?.month ?? today.slice(0, 7), delta))}
       />
 
@@ -411,7 +430,7 @@ export function SchedulesPage({ embedded = false }: { embedded?: boolean }) {
               // register there so the user sees the row they just created.
               setRegisterMonth(input.start_date.slice(0, 7));
               await schedules.reload();
-              await reloadRuns();
+              await reloadPayables();
             } catch (err) {
               setFormError(err instanceof Error ? err.message : t('errors.save'));
             } finally {
@@ -477,6 +496,25 @@ export function SchedulesPage({ embedded = false }: { embedded?: boolean }) {
           }}
           onConfirm={handleArchive}
         />
+      )}
+
+      {historyOf && (
+        <Dialog
+          title={t('history.title', { name: historyOf.name })}
+          wide
+          onClose={() => setHistoryOf(null)}
+        >
+          {historyOf.rows === null ? (
+            <Spinner />
+          ) : (
+            <ScheduleHistoryList rows={historyOf.rows} describe={(p) => payloadSummary(p, lookup)} />
+          )}
+          <div className="dialog-actions">
+            <Button variant="secondary" onClick={() => setHistoryOf(null)}>
+              {t('details.close')}
+            </Button>
+          </div>
+        </Dialog>
       )}
     </>
   );
@@ -1017,15 +1055,13 @@ function PayablesCard({
   today,
   busy,
   describe,
-  historyRows,
-  showHistory,
-  onToggleHistory,
   onAdd,
   onApply,
   onRunAction,
   onEdit,
   onArchive,
   onDelete,
+  onHistory,
   onShift,
 }: {
   month: string; // YYYY-MM, the rendered month
@@ -1034,15 +1070,13 @@ function PayablesCard({
   today: string;
   busy: boolean;
   describe: (p: SchedulePayload) => string;
-  historyRows: ScheduleRunView[];
-  showHistory: boolean;
-  onToggleHistory: () => void;
   onAdd: () => void;
   onApply: (it: Payable) => void;
   onRunAction: (it: Payable, action: 'dismiss' | 'skip') => void;
   onEdit: (it: Payable) => void;
   onArchive: (it: Payable) => void;
   onDelete: (it: Payable) => void;
+  onHistory: (it: Payable) => void;
   onShift: (delta: number) => void;
 }) {
   const { t } = useTranslation('schedules');
@@ -1236,6 +1270,16 @@ function PayablesCard({
                   onClick={() => setDetailsFor(it)}
                   disabled={busy}
                 />
+                {/* A `once` schedule has no history worth showing — its single
+                    movement is already a normal transaction in activity view. */}
+                {it.recurrence !== 'once' && (
+                  <IconButton
+                    icon={<IconHistory />}
+                    label={t('list.history')}
+                    onClick={() => onHistory(it)}
+                    disabled={busy}
+                  />
+                )}
                 <IconButton icon={<IconEdit />} label={t('list.edit')} onClick={() => onEdit(it)} disabled={busy} />
                 <IconButton icon={<IconArchive />} label={t('list.archive')} onClick={() => onArchive(it)} disabled={busy} />
                 <IconButton icon={<IconTrash />} label={t('list.delete')} variant="danger" onClick={() => onDelete(it)} disabled={busy} />
@@ -1245,35 +1289,47 @@ function PayablesCard({
         ))}
         {items.length === 0 && <EmptyState message={t('payables.empty_month')} />}
       </div>
-      {historyRows.length > 0 && (
-        <div>
-          <Button variant="ghost" onClick={onToggleHistory}>
-            {showHistory ? t('list.hide_history') : t('list.show_history', { count: historyRows.length })}
-          </Button>
-          {showHistory && (
-            <div className="budget-list">
-              {[...historyRows]
-                .sort((a, b) => b.due_date.localeCompare(a.due_date) || a.id - b.id)
-                .map((run) => (
-                <div key={run.id} className="budget-card">
-                  <div className="budget-head">
-                    <span className="budget-dot closed" aria-hidden="true" />
-                    <span className="budget-name">{run.action_name}</span>
-                    <span className="badge">{t(STATUS_KEYS[run.status])}</span>
-                    <span className="budget-amounts">{formatDate(run.due_date)}</span>
-                  </div>
-                  <div className="budget-status">
-                    {t(KIND_KEYS[run.kind])} · {describe(run.schedule)}
-                    {run.result_type === 'transaction' && t('list.result_transaction')}
-                    {run.result_type === 'allocation' && t('list.result_allocation')}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
     </Card>
+  );
+}
+
+// --- history modal ------------------------------------------------------------
+
+/** One schedule's history read — its applied/dismissed/skipped runs, newest
+ *  first (`once` schedules never open this; their single movement already
+ *  lives in Transactions). Read-only: rows are immutable, and the movements
+ *  they wrote stay in the ledger/Transactions. */
+function ScheduleHistoryList({
+  rows,
+  describe,
+}: {
+  rows: ScheduleRunView[];
+  describe: (p: SchedulePayload) => string;
+}) {
+  const { t } = useTranslation('schedules');
+  if (rows.length === 0) {
+    return <EmptyState message={t('history.empty')} />;
+  }
+  return (
+    <div className="budget-list">
+      {[...rows]
+        .sort((a, b) => b.due_date.localeCompare(a.due_date) || a.id - b.id)
+        .map((run) => (
+          <div key={run.id} className="budget-card">
+            <div className="budget-head">
+              <span className="budget-dot closed" aria-hidden="true" />
+              <span className="budget-name">{run.action_name}</span>
+              <span className="badge">{t(STATUS_KEYS[run.status])}</span>
+              <span className="budget-amounts">{formatDate(run.due_date)}</span>
+            </div>
+            <div className="budget-status">
+              {t(KIND_KEYS[run.kind])} · {describe(run.schedule)}
+              {run.result_type === 'transaction' && t('list.result_transaction')}
+              {run.result_type === 'allocation' && t('list.result_allocation')}
+            </div>
+          </div>
+        ))}
+    </div>
   );
 }
 

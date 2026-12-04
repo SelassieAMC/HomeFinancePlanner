@@ -47,6 +47,10 @@ export const budgets: LocaleBundle = {
       delete: 'Delete',
       history: 'History',
     },
+    history: {
+      title: 'History of {{name}}',
+      close: 'Close',
+    },
     edit: {
       title: 'Edit budget',
       title_monthly: 'Edit budget · {{month}}',
@@ -142,6 +146,10 @@ export const budgets: LocaleBundle = {
       delete: 'Löschen',
       history: 'Verlauf',
     },
+    history: {
+      title: 'Verlauf von {{name}}',
+      close: 'Schließen',
+    },
     edit: {
       title: 'Budget bearbeiten',
       title_monthly: 'Budget bearbeiten · {{month}}',
@@ -236,6 +244,10 @@ export const budgets: LocaleBundle = {
       mark_finished: 'Marcar como terminado',
       delete: 'Eliminar',
       history: 'Historial',
+    },
+    history: {
+      title: 'Historial de {{name}}',
+      close: 'Cerrar',
     },
     edit: {
       title: 'Editar presupuesto',
