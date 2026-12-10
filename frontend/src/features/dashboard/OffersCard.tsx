@@ -122,7 +122,6 @@ export function OffersCard() {
   const lastFailed = runState != null && !!runState.last_error;
   // Visible when there is something to show today, or the snapshot has never
   // been refreshed (a fresh install needs the button), or the last pull failed.
-  if (matchedToday.length === 0 && !neverRun && !lastFailed) return null;
 
   const updatedLabel = runState?.last_run
     ? t('card.updated', { when: relativeAge(runState.last_run) ?? '' })
