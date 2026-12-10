@@ -42,6 +42,7 @@ func NewRouter(cfg config.Config, log *slog.Logger, svc *service.Services, ui ht
 	cartSearchH := &handlers.OfferSearchHandler{Svc: svc.OfferSearches}
 	promptH := &handlers.PromptHandler{Svc: svc.Prompts}
 	insightH := &handlers.InsightHandler{Svc: svc.Insights}
+	offerH := &handlers.OfferHandler{Svc: svc.Offers}
 	goalH := &handlers.GoalHandler{Svc: svc.Goals}
 	bagH := &handlers.BagHandler{Svc: svc.Bags}
 	scheduleH := &handlers.ScheduleHandler{Svc: svc.Schedules}
@@ -191,6 +192,13 @@ func NewRouter(cfg config.Config, log *slog.Logger, svc *service.Services, ui ht
 	mux.HandleFunc("GET  /api/v1/insights", insightH.List)
 	mux.HandleFunc("POST /api/v1/insights/{id}/dismiss", insightH.Dismiss)
 
+	// Daily offers: the periodic job's snapshot, read-only. Self-contained
+	// literal routes — no wildcard interactions. /status and /refresh are
+	// literals next to the exact-match /offers.
+	mux.HandleFunc("GET  /api/v1/offers", offerH.List)
+	mux.HandleFunc("GET  /api/v1/offers/status", offerH.Status)
+	mux.HandleFunc("POST /api/v1/offers/refresh", offerH.Refresh)
+
 	// Goals: savings targets tracked against one account. Self-contained
 	// family — no wildcard interactions.
 	mux.HandleFunc("GET /api/v1/goals", goalH.List)
@@ -240,6 +248,8 @@ func NewRouter(cfg config.Config, log *slog.Logger, svc *service.Services, ui ht
 	mux.HandleFunc("DELETE /api/v1/prompts/{id}", promptH.Delete)
 	mux.HandleFunc("GET /api/v1/settings/currency", settingsH.GetBaseCurrency)
 	mux.HandleFunc("PUT /api/v1/settings/currency", settingsH.SaveBaseCurrency)
+	mux.HandleFunc("GET /api/v1/settings/region", settingsH.GetRegion)
+	mux.HandleFunc("PUT /api/v1/settings/region", settingsH.SaveRegion)
 
 	// Public exchange-rate snapshot (Frankfurter/ECB, cached 24h): the
 	// reference rate the transfer form and bill review show before the user

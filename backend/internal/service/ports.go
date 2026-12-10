@@ -305,6 +305,7 @@ type JobEnqueuer interface {
 	EnqueueBillScan(ctx context.Context, token string) error
 	EnqueueOfferSearch(ctx context.Context, token string) error
 	EnqueueProductNormalization(ctx context.Context) error
+	EnqueueDailyOffers(ctx context.Context) error
 }
 
 // InsightStore is the persistence contract for saved price-per-unit insights
@@ -336,6 +337,7 @@ type Services struct {
 	Settings      *SettingsService
 	Bills         *BillService
 	OfferSearches *OfferSearchService
+	Offers        *OfferService
 	Analytics     *AnalyticsService
 	Prompts       *AIPromptService
 	Insights      *InsightService
@@ -368,6 +370,7 @@ func New(
 	settings *SettingsService,
 	bills *BillService,
 	offerSearches *OfferSearchService,
+	offers *OfferService,
 	fx *FXService,
 	analytics *AnalyticsService,
 	prompts *AIPromptService,
@@ -410,6 +413,7 @@ func New(
 		Settings:      settings,
 		Bills:         bills,
 		OfferSearches: offerSearches,
+		Offers:        offers,
 		Analytics:     analytics,
 		Prompts:       prompts,
 		Insights:      insights,

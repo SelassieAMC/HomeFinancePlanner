@@ -96,3 +96,32 @@ func (h *SettingsHandler) SaveBaseCurrency(w http.ResponseWriter, r *http.Reques
 	}
 	respondJSON(w, r, http.StatusOK, currencyRequest{Currency: currency})
 }
+
+type regionRequest struct {
+	Region string `json:"region"`
+}
+
+// GetRegion returns the household region the daily-offers job scopes store
+// discovery to (empty = not set).
+func (h *SettingsHandler) GetRegion(w http.ResponseWriter, r *http.Request) {
+	region, err := h.Svc.Region(r.Context())
+	if err != nil {
+		respondServiceError(w, r, err)
+		return
+	}
+	respondJSON(w, r, http.StatusOK, regionRequest{Region: region})
+}
+
+// SaveRegion sets (or clears, when empty) the household region.
+func (h *SettingsHandler) SaveRegion(w http.ResponseWriter, r *http.Request) {
+	var req regionRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	region, err := h.Svc.SaveRegion(r.Context(), req.Region)
+	if err != nil {
+		respondServiceError(w, r, err)
+		return
+	}
+	respondJSON(w, r, http.StatusOK, regionRequest{Region: region})
+}

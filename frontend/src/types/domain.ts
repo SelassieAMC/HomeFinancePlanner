@@ -1060,3 +1060,35 @@ export interface UserUpdateInput {
   is_admin: boolean;
   password?: string;
 }
+
+// --- Daily offers ------------------------------------------------------------
+// The periodic job's advertised-offer snapshot (backend/internal/domain/offer.go).
+// Advertised prices are ephemeral and never enter purchase history or the
+// price-per-unit analytics.
+
+export type OfferSourceKind = 'web_search' | 'flyer';
+
+/** One advertised offer/discount row of the daily snapshot. */
+export interface StoreOffer {
+  id: number;
+  store_name: string;
+  store_id?: number | null;
+  product_id?: number | null;
+  matched_name: string;
+  generic_name?: string;
+  price_cents: number;
+  regular_price_cents?: number | null;
+  currency: string;
+  valid_from: string;
+  valid_to: string;
+  source_url?: string;
+  source_kind: OfferSourceKind;
+  created_at: string;
+}
+
+/** The daily-offers job's run marker: when the snapshot was last refreshed and
+ *  the last failure (empty when the last run succeeded). */
+export interface OfferRunState {
+  last_run: string;
+  last_error?: string;
+}

@@ -34,6 +34,7 @@ const (
 	QueueBillScan             = "bill_scan"
 	QueueOfferSearch          = "offer_search"
 	QueueProductNormalization = "product_normalization"
+	QueueDailyOffers          = "daily_offers"
 )
 
 // NewManager opens the queue pool, applies the River schema migrations and
@@ -80,6 +81,7 @@ func NewManager(ctx context.Context, dbPath string, aiTimeout time.Duration, wor
 			QueueBillScan:             {MaxWorkers: 2},
 			QueueOfferSearch:          {MaxWorkers: 2},
 			QueueProductNormalization: {MaxWorkers: 1},
+			QueueDailyOffers:          {MaxWorkers: 1}, // one slow daily pull at a time
 		},
 		Workers:     workers,
 		RetryPolicy: newRetryPolicy(aiTimeout),

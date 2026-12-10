@@ -3642,6 +3642,22 @@ textarea:focus,
   background: color-mix(in srgb, var(--positive) 16%, transparent);
 }
 
+/* Daily-offers card (dashboard): the source link per row and the modal's
+   filter row. */
+.flyer-link {
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+
+.offers-filters {
+  flex-wrap: wrap;
+  margin-bottom: 0.6rem;
+}
+
+.offers-filters input {
+  min-width: 12rem;
+}
+
 .offer-table-scroll {
   overflow-x: auto;
 }

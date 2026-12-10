@@ -12,6 +12,7 @@ const (
 	PromptKeyUnitValueBackfill    = "unit_value_backfill"
 	PromptKeyProductInsights      = "product_insights"
 	PromptKeyCategoryAnomaly      = "category_anomaly"
+	PromptKeyDailyOffers          = "daily_offers"
 )
 
 // AIPrompt is a managed instruction text sent to an AI connector. Key is the

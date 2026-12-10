@@ -114,6 +114,8 @@ func run() error {
 	offerSearches := repository.NewOfferSearchRepository(db)
 	cartSearchSvc := service.NewOfferSearchService(offerSearches, products, stores, settingsSvc,
 		promptSvc, billExtractor, cfg.LLMTimeout, log)
+	offerSvc := service.NewOfferService(repository.NewOfferRepository(db), products, productMappings,
+		stores, settingsSvc, promptSvc, billExtractor, cfg.LLMTimeout, log)
 
 	// Both processes register the same workers: River validates a job's kind
 	// against the client's Workers bundle at Insert time, so even a
@@ -123,7 +125,7 @@ func run() error {
 	// crashed worker cannot take the API down, and an API crash leaves the
 	// worker processing unaffected. The worker owns the boot-time enqueueing
 	// (backfill, stuck-scan recovery) that the API used to do.
-	workers := buildWorkers(cfg, db, settingsRepo, settingsSvc, promptSvc, billExtractor, insights, fxSvc, productSvc, billSvc, cartSearchSvc, log)
+	workers := buildWorkers(cfg, db, settingsRepo, settingsSvc, promptSvc, billExtractor, insights, fxSvc, productSvc, billSvc, cartSearchSvc, offerSvc, log)
 
 	if *workerMode {
 		jobsMgr, err := jobs.NewManager(ctx, cfg.DBPath, cfg.LLMTimeout, workers, log)
@@ -134,6 +136,7 @@ func run() error {
 		productSvc.SetJobEnqueuer(jobEnqueuer)
 		billSvc.SetJobEnqueuer(jobEnqueuer)
 		cartSearchSvc.SetJobEnqueuer(jobEnqueuer)
+		offerSvc.SetJobEnqueuer(jobEnqueuer)
 		return runWorker(ctx, cfg, db, settingsRepo, billSvc, cartSearchSvc, jobsMgr, log)
 	}
 
@@ -149,12 +152,13 @@ func run() error {
 	productSvc.SetJobEnqueuer(jobEnqueuer)
 	billSvc.SetJobEnqueuer(jobEnqueuer)
 	cartSearchSvc.SetJobEnqueuer(jobEnqueuer)
+	offerSvc.SetJobEnqueuer(jobEnqueuer)
 
 	analyticsRepo := repository.NewAnalyticsRepository(db)
 	analyticsSvc := service.NewAnalyticsService(analyticsRepo, settingsSvc, fxSvc, storeSvc)
 
 	svc := service.New(accounts, repository.NewAccountGroupRepository(db), categories, storeSvc, productSvc, stores, products, productMappings,
-		transactions, budgets, summary, settingsSvc, billSvc, cartSearchSvc, fxSvc, analyticsSvc,
+		transactions, budgets, summary, settingsSvc, billSvc, cartSearchSvc, offerSvc, fxSvc, analyticsSvc,
 		promptSvc, service.NewInsightService(insights),
 		repository.NewGoalRepository(db), repository.NewBagRepository(db),
 		repository.NewScheduledActionRepository(db), userSvc)
@@ -272,6 +276,24 @@ func (p *pipelineJobs) EnqueueProductNormalization(ctx context.Context) error {
 	})
 }
 
+// EnqueueDailyOffers enqueues one daily pull (the manual "refresh now"
+// trigger). Single-flight by kind, matching the periodic job's unique options,
+// so a refresh while a run is already queued/running is a no-op.
+func (p *pipelineJobs) EnqueueDailyOffers(ctx context.Context) error {
+	return p.insert(ctx, service.DailyOffersArgs{}, &river.InsertOpts{
+		Queue: jobs.QueueDailyOffers,
+		UniqueOpts: river.UniqueOpts{
+			ByState: []rivertype.JobState{
+				rivertype.JobStateAvailable,
+				rivertype.JobStateRunning,
+				rivertype.JobStateRetryable,
+				rivertype.JobStateScheduled,
+				rivertype.JobStatePending,
+			},
+		},
+	})
+}
+
 func (p *pipelineJobs) insert(ctx context.Context, args river.JobArgs, opts *river.InsertOpts) error {
 	if p.manager == nil {
 		return nil
@@ -294,6 +316,7 @@ func buildWorkers(
 	productSvc *service.ProductService,
 	billSvc *service.BillService,
 	cartSearchSvc *service.OfferSearchService,
+	offerSvc *service.OfferService,
 	log *slog.Logger,
 ) *river.Workers {
 	workers := river.NewWorkers()
@@ -353,6 +376,7 @@ func buildWorkers(
 	river.AddWorker(workers, service.NewBillScanWorker(billSvc))
 	river.AddWorker(workers, service.NewOfferSearchWorker(cartSearchSvc))
 	river.AddWorker(workers, service.NewProductNormalizationWorker(productSvc))
+	river.AddWorker(workers, service.NewDailyOffersWorker(offerSvc))
 	return workers
 }
 
@@ -381,6 +405,32 @@ func runWorker(
 	// analyzing/searching).
 	billSvc.RecoverScans(ctx)
 	cartSearchSvc.RecoverSearches(ctx)
+
+	// The daily-offers periodic job (cron ~06:00 local). Only the worker
+	// process starts the queue, so only it registers the trigger. RunOnStart is
+	// deliberately false — a pull costs real web-search calls on paid
+	// connectors, so a fresh install triggers the first pull via the dashboard's
+	// "refresh now" button (POST /offers/refresh) instead of every worker boot.
+	// Single-flight by kind so an overlapping trigger or a manual enqueue never
+	// doubles a pull.
+	jobsMgr.Client().PeriodicJobs().Add(river.NewPeriodicJob(
+		service.DailyOffersSchedule{Hour: 6, Minute: 0},
+		func() (river.JobArgs, *river.InsertOpts) {
+			return service.DailyOffersArgs{}, &river.InsertOpts{
+				Queue: jobs.QueueDailyOffers,
+				UniqueOpts: river.UniqueOpts{
+					ByState: []rivertype.JobState{
+						rivertype.JobStateAvailable,
+						rivertype.JobStateRunning,
+						rivertype.JobStateRetryable,
+						rivertype.JobStateScheduled,
+						rivertype.JobStatePending,
+					},
+				},
+			}
+		},
+		&river.PeriodicJobOpts{ID: "daily_offers", RunOnStart: false},
+	))
 
 	log.Info("worker running", "env", cfg.Env, "db", cfg.DBPath)
 

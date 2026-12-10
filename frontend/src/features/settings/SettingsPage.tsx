@@ -120,6 +120,33 @@ export function SettingsPage() {
     }
   }
 
+  // --- Household region (daily offers scope) ---------------------------------
+  const region = useAsync(() => settingsApi.getRegion(), []);
+  const [regionValue, setRegionValue] = useState('');
+  const [regionSaving, setRegionSaving] = useState(false);
+  const [regionError, setRegionError] = useState<string | null>(null);
+  const [regionSaved, setRegionSaved] = useState(false);
+  useEffect(() => {
+    if (region.data && regionValue === '') {
+      setRegionValue(region.data.region);
+    }
+  }, [region.data, regionValue]);
+
+  async function handleSaveRegion() {
+    setRegionSaving(true);
+    setRegionError(null);
+    setRegionSaved(false);
+    try {
+      const result = await settingsApi.saveRegion(regionValue);
+      setRegionValue(result.region);
+      setRegionSaved(true);
+    } catch (err) {
+      setRegionError(err instanceof Error ? err.message : t('region.saveError'));
+    } finally {
+      setRegionSaving(false);
+    }
+  }
+
   const [drafts, setDrafts] = useState<DraftProvider[] | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -283,6 +310,7 @@ export function SettingsPage() {
       {tab === 'users' && <UsersTab key="users" />}
 
       {tab === 'general' && (
+        <>
         <Card title={t('currency.title')} help={t('currency.hint')}>
         <form
           className="form-row"
@@ -313,6 +341,33 @@ export function SettingsPage() {
         {currencyError && <ErrorMessage message={currencyError} />}
         {currencySaved && <div className="hint-banner">{t('currency.saved')}</div>}
         </Card>
+
+        <Card title={t('region.title')} help={t('region.hint')}>
+        <form
+          className="form-row"
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleSaveRegion();
+          }}
+        >
+          <input
+            value={regionValue}
+            placeholder={t('region.placeholder')}
+            onChange={(e) => {
+              setRegionValue(e.target.value);
+              setRegionSaved(false);
+            }}
+            aria-label={t('region.aria')}
+            disabled={region.loading || regionSaving}
+          />
+          <Button type="submit" disabled={regionSaving || region.loading}>
+            {regionSaving ? t('region.saving') : t('region.save')}
+          </Button>
+        </form>
+        {regionError && <ErrorMessage message={regionError} />}
+        {regionSaved && <div className="hint-banner">{t('region.saved')}</div>}
+        </Card>
+        </>
       )}
 
       {tab === 'connectors' && (

@@ -343,6 +343,72 @@ func ParseOffersJSON(raw string) (domain.OfferResult, error) {
 	return res, nil
 }
 
+// rawDailyOfferWire mirrors the JSON schema pinned in the daily_offers prompt.
+// Price/regular_price are decimal numbers in the store's currency and are
+// converted to cents here.
+type rawDailyOfferWire struct {
+	CannotSearch *bool           `json:"cannot_search"`
+	Reason       string          `json:"reason"`
+	Offers       []rawDailyOffer `json:"offers"`
+}
+
+type rawDailyOffer struct {
+	ProductID    *int64   `json:"product_id"`
+	ProductName  string   `json:"product_name"`
+	StoreName    string   `json:"store_name"`
+	Price        *float64 `json:"price"`
+	RegularPrice *float64 `json:"regular_price"`
+	Currency     string   `json:"currency"`
+	ValidFrom    string   `json:"valid_from"`
+	ValidTo      string   `json:"valid_to"`
+	SourceURL    string   `json:"source_url"`
+}
+
+// ParseDailyOffersJSON extracts and normalizes the daily-offers JSON object
+// from a model response. Unpriced offers (missing or non-positive price) are
+// dropped — an advertised offer without a price cannot be shown or matched.
+func ParseDailyOffersJSON(raw string) (domain.DailyOffersResult, error) {
+	var wire rawDailyOfferWire
+	if err := decodeBestObject(raw, &wire, func(w *rawDailyOfferWire) bool {
+		return len(w.Offers) > 0 || w.CannotSearch != nil || strings.TrimSpace(w.Reason) != ""
+	}); err != nil {
+		return domain.DailyOffersResult{}, err
+	}
+
+	res := domain.DailyOffersResult{
+		CannotSearch: wire.CannotSearch != nil && *wire.CannotSearch,
+		Reason:       strings.TrimSpace(wire.Reason),
+		Offers:       []domain.DailyOffer{}, // never null on the wire
+	}
+	for _, o := range wire.Offers {
+		if o.Price == nil || *o.Price <= 0 {
+			continue
+		}
+		name := strings.TrimSpace(o.ProductName)
+		if name == "" {
+			continue
+		}
+		offer := domain.DailyOffer{
+			ProductName: name,
+			StoreName:   strings.TrimSpace(o.StoreName),
+			PriceCents:  toCents(*o.Price),
+			Currency:    strings.ToUpper(strings.TrimSpace(o.Currency)),
+			ValidFrom:   strings.TrimSpace(o.ValidFrom),
+			ValidTo:     strings.TrimSpace(o.ValidTo),
+			SourceURL:   strings.TrimSpace(o.SourceURL),
+		}
+		if o.ProductID != nil {
+			offer.ProductID = *o.ProductID
+		}
+		if o.RegularPrice != nil && *o.RegularPrice > 0 {
+			rp := toCents(*o.RegularPrice)
+			offer.RegularPriceCents = &rp
+		}
+		res.Offers = append(res.Offers, offer)
+	}
+	return res, nil
+}
+
 // unitValueFromWire keeps a real, positive size magnitude ("500" for
 // "500ml") and rejects anything a model may emit in its place: absent, 0,
 // negative, NaN/Inf — those mean "not printed" and stay nil.

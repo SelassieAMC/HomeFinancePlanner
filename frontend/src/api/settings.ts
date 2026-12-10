@@ -27,4 +27,7 @@ export const settingsApi = {
   getBaseCurrency: () => apiClient.get<{ currency: string }>(`${BASE}/currency`),
   saveBaseCurrency: (currency: string) =>
     apiClient.put<{ currency: string }>(`${BASE}/currency`, { currency }),
+  getRegion: () => apiClient.get<{ region: string }>(`${BASE}/region`),
+  saveRegion: (region: string) =>
+    apiClient.put<{ region: string }>(`${BASE}/region`, { region }),
 };

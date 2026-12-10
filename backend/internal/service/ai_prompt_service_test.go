@@ -344,6 +344,15 @@ func TestAIPromptMigrationSeedMatchesDefaults(t *testing.T) {
 	if anomaly.Content != defaultPrompt(domain.PromptKeyCategoryAnomaly) {
 		t.Errorf("seeded category_anomaly drifted from the built-in default")
 	}
+	// Migration 0048 seeds the daily-offers prompt the same way (new row; there
+	// is no prior seed to refresh).
+	daily, err := repo.GetByKey(ctx, domain.PromptKeyDailyOffers)
+	if err != nil {
+		t.Fatalf("get seeded daily-offers prompt: %v", err)
+	}
+	if daily.Content != defaultPrompt(domain.PromptKeyDailyOffers) {
+		t.Errorf("seeded daily_offers drifted from the built-in default")
+	}
 }
 
 // openRawSQLite opens a plain SQLite database without applying migrations

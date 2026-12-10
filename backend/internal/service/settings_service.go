@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"home-finance-planner/backend/internal/crypto"
 	"home-finance-planner/backend/internal/domain"
@@ -22,6 +23,19 @@ const settingsKeyAIProviders = "ai_providers"
 
 // settingsKeyBaseCurrency stores the user's display/base currency code.
 const settingsKeyBaseCurrency = "base_currency"
+
+// settingsKeyRegion stores the household region (city or city + postal code)
+// the daily-offers job scopes its store discovery to. Empty = off (fall back
+// to the app's stores).
+const settingsKeyRegion = "region"
+
+// settingsKeyOfferLastRun / settingsKeyOfferLastError store the daily-offers
+// job's run marker: the RFC3339 timestamp of the last successful refresh and
+// the last failure message (empty = last run succeeded).
+const (
+	settingsKeyOfferLastRun   = "offer_last_run"
+	settingsKeyOfferLastError = "offer_last_error"
+)
 
 // DefaultBaseCurrency is the base currency when the user has not set one.
 const DefaultBaseCurrency = "USD"
@@ -261,6 +275,65 @@ func (s *SettingsService) SaveBaseCurrency(ctx context.Context, currency string)
 		return "", fmt.Errorf("save base currency: %w", err)
 	}
 	return cur, nil
+}
+
+// Region returns the household region the daily-offers job scopes store
+// discovery to (city, or city + postal code). Empty means "not set" — the job
+// falls back to the app's stores. A missing key is not an error.
+func (s *SettingsService) Region(ctx context.Context) (string, error) {
+	raw, err := s.settings.Get(ctx, settingsKeyRegion)
+	if errors.Is(err, domain.ErrNotFound) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(raw), nil
+}
+
+// SaveRegion persists (or clears, when empty) the household region.
+func (s *SettingsService) SaveRegion(ctx context.Context, region string) (string, error) {
+	region = strings.TrimSpace(region)
+	if len(region) > 100 {
+		return "", validationError("region must be at most 100 characters")
+	}
+	if err := s.settings.Put(ctx, settingsKeyRegion, region); err != nil {
+		return "", fmt.Errorf("save region: %w", err)
+	}
+	return region, nil
+}
+
+// OfferRunState returns the daily-offers run marker (last success + last
+// failure). Missing keys read as empty — never an error.
+func (s *SettingsService) OfferRunState(ctx context.Context) (domain.OfferRunState, error) {
+	lastRun, err := s.settings.Get(ctx, settingsKeyOfferLastRun)
+	if errors.Is(err, domain.ErrNotFound) {
+		lastRun = ""
+	} else if err != nil {
+		return domain.OfferRunState{}, err
+	}
+	lastError, err := s.settings.Get(ctx, settingsKeyOfferLastError)
+	if errors.Is(err, domain.ErrNotFound) {
+		lastError = ""
+	} else if err != nil {
+		return domain.OfferRunState{}, err
+	}
+	return domain.OfferRunState{LastRun: lastRun, LastError: lastError}, nil
+}
+
+// MarkOfferRunSuccess records a successful daily pull: the timestamp plus a
+// cleared error.
+func (s *SettingsService) MarkOfferRunSuccess(ctx context.Context, when time.Time) error {
+	if err := s.settings.Put(ctx, settingsKeyOfferLastRun, when.UTC().Format(time.RFC3339)); err != nil {
+		return fmt.Errorf("save offer last run: %w", err)
+	}
+	return s.settings.Put(ctx, settingsKeyOfferLastError, "")
+}
+
+// MarkOfferRunFailure records the last failure message, leaving the previous
+// success timestamp untouched (the UI still shows when the snapshot is from).
+func (s *SettingsService) MarkOfferRunFailure(ctx context.Context, msg string) error {
+	return s.settings.Put(ctx, settingsKeyOfferLastError, msg)
 }
 
 func (s *SettingsService) storedProviders(ctx context.Context) ([]domain.AIProvider, error) {

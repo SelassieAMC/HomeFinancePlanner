@@ -201,6 +201,44 @@ Rules:
 - Respond with ONLY the nudge text.
 `
 
+// defaultDailyOffersPrompt is the fallback for key 'daily_offers', the
+// periodic job that asks the AI for current discounts on the watchlist
+// products. The region and the watchlist product lines are appended by
+// BuildDailyOffersPrompt.
+const defaultDailyOffersPrompt = `You are a grocery offers researcher. Given the watchlist and region below, find which of these products are currently discounted or on offer at local stores, valid today or in the coming days. Use your web-search tool when you have one.
+
+Return ONE JSON object and nothing else — no explanations, no markdown fences.
+
+Schema (prices are decimal numbers in the store currency, e.g. 1.99 — never cents, never strings):
+{
+  "cannot_search": false,
+  "reason": "",
+  "offers": [
+    {
+      "product_id": 3,
+      "product_name": "the product as sold, e.g. \"Ja! H-Vollmilch 3,5% 1L\"",
+      "store_name": "the store running the offer, e.g. REWE",
+      "price": 1.99,
+      "regular_price": 2.49,
+      "currency": "ISO 4217 code of the price, e.g. \"EUR\"",
+      "valid_from": "YYYY-MM-DD",
+      "valid_to": "YYYY-MM-DD or empty when open-ended",
+      "source_url": "the flyer or page URL you found it on, or empty"
+    }
+  ]
+}
+
+Rules:
+- Search the web for CURRENT advertised offers and discounts for these products in the given region. Never invent prices from memory.
+- product_id: echo the id from the watchlist for the product this offer is about; use 0 when the offer matches none of the watchlist products.
+- Only report a product when it is actually on offer or discounted now or within the coming days. Regular shelf prices are not offers — omit such products entirely.
+- price is the offer price; regular_price is the usual price the offer compares against (use 0 when unknown).
+- valid_from and valid_to are the offer validity window as advertised. Use today for a non-dated offer and an empty valid_to when no end is given.
+- source_url must be a link you actually found so the user can verify — never invent a URL.
+- If you cannot browse the web or have no search tool, return {"cannot_search": true, "reason": "..."} and no offers.
+- Only include offers whose price you actually found.
+`
+
 // defaultPrompt returns the built-in template content for a prompt key —
 // the fallback when the ai_prompts row is missing or empty. Custom keys
 // have no built-in; an empty result means "nothing to fall back to".
@@ -218,6 +256,8 @@ func defaultPrompt(key string) string {
 		return defaultProductInsightsPrompt
 	case domain.PromptKeyCategoryAnomaly:
 		return defaultCategoryAnomalyPrompt
+	case domain.PromptKeyDailyOffers:
+		return defaultDailyOffersPrompt
 	default:
 		return ""
 	}

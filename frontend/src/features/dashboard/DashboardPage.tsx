@@ -27,6 +27,7 @@ import { SpendSunburst } from './charts/SpendSunburst';
 import { SpendHeatmapChart } from './charts/SpendHeatmap';
 import { InsightsCard } from './InsightsCard';
 import { ComingUpCard } from './ComingUpCard';
+import { OffersCard } from './OffersCard';
 import { PriceCreepCard } from './PriceCreepCard';
 import { AtAGlanceRow } from './AtAGlanceRow';
 import { PlanningCard } from './PlanningCard';
@@ -196,6 +197,10 @@ export function DashboardPage() {
         {/* The scheduler's due-and-overdue occurrences: the confirm-first nudge
             with one-click apply. Hidden entirely when nothing is due. */}
         <ComingUpCard />
+
+        {/* The daily-offers snapshot: advertised discounts matched to the
+            catalogue. Hidden entirely when nothing matched is valid today. */}
+        <OffersCard />
       </section>
 
       <div className="stat-grid">

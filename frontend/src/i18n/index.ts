@@ -20,6 +20,7 @@ import { schedules } from './locales/schedules';
 import { products } from './locales/products';
 import { stores } from './locales/stores';
 import { cart } from './locales/cart';
+import { offers } from './locales/offers';
 import { prompts } from './locales/prompts';
 import { notifications } from './locales/notifications';
 import { DEFAULT_LOCALE, type LocaleBundle } from './core';
@@ -42,6 +43,7 @@ const NAMESPACES: Record<string, LocaleBundle> = {
   products,
   stores,
   cart,
+  offers,
   prompts,
   notifications,
 };

@@ -29,31 +29,7 @@ func (e *Extractor) SearchOffers(ctx context.Context, provider domain.AIProvider
 	if log == nil {
 		log = slog.Default()
 	}
-	start := time.Now()
-
-	var raw string
-	var err error
-	textOnly := false // no search tool: failures likely mean "cannot browse"
-
-	switch provider.Type {
-	case domain.AIProviderGemini:
-		raw, err = e.geminiSearch(ctx, provider, prompt)
-	case domain.AIProviderAnthropic:
-		raw, err = e.anthropicSearch(ctx, provider, prompt)
-	case domain.AIProviderOpenAI:
-		raw, err = e.openAISearch(ctx, provider, prompt)
-	case domain.AIProviderOllamaWebSearch:
-		raw, err = e.ollamaSearch(ctx, provider, prompt, log)
-	case domain.AIProviderOpenAICompatible, domain.AIProviderOllama:
-		textOnly = true
-		raw, err = e.textChat(ctx, provider, prompt)
-	default:
-		err = fmt.Errorf("unsupported provider type %q", provider.Type)
-	}
-	log.Info("provider search call finished",
-		"family", provider.Type, "model", provider.Model,
-		"duration", time.Since(start), "err", err != nil,
-	)
+	raw, textOnly, err := e.searchRaw(ctx, provider, prompt, log)
 	if err != nil {
 		return domain.OfferResult{}, err
 	}
@@ -84,6 +60,76 @@ func (e *Extractor) SearchOffers(ctx context.Context, provider domain.AIProvider
 		return domain.OfferResult{}, fmt.Errorf("%w: no web search tool is available on this connector, so no verified offers could be collected", domain.ErrCannotSearch)
 	}
 	return res, nil
+}
+
+// SearchDailyOffers asks the provider for current discounts on a batch of
+// watchlist products (the daily_offers prompt) and returns the normalized
+// daily result. It shares the provider dispatch and the cannot-search
+// detection with SearchOffers, differing only in the parsed shape.
+func (e *Extractor) SearchDailyOffers(ctx context.Context, provider domain.AIProvider, prompt string, log *slog.Logger) (domain.DailyOffersResult, error) {
+	if log == nil {
+		log = slog.Default()
+	}
+	raw, textOnly, err := e.searchRaw(ctx, provider, prompt, log)
+	if err != nil {
+		return domain.DailyOffersResult{}, err
+	}
+
+	res, parseErr := ParseDailyOffersJSON(raw)
+	if parseErr != nil {
+		if textOnly || looksLikeCannotSearch(raw) {
+			return domain.DailyOffersResult{}, fmt.Errorf("%w: %v", domain.ErrCannotSearch, parseErr)
+		}
+		return domain.DailyOffersResult{}, fmt.Errorf("provider %s (%s) returned unreadable output: %w", provider.ID, provider.Type, parseErr)
+	}
+	log.Info("daily offer result parsed", "offers", len(res.Offers), "cannot_search", res.CannotSearch)
+	if res.CannotSearch {
+		reason := res.Reason
+		if reason == "" {
+			reason = "the model reported it cannot browse the web"
+		}
+		return domain.DailyOffersResult{}, fmt.Errorf("%w: %s", domain.ErrCannotSearch, reason)
+	}
+	if looksLikeCannotSearch(raw) && len(res.Offers) == 0 {
+		return domain.DailyOffersResult{}, fmt.Errorf("%w: the model answered without searching", domain.ErrCannotSearch)
+	}
+	if textOnly && len(res.Offers) == 0 {
+		return domain.DailyOffersResult{}, fmt.Errorf("%w: no web search tool is available on this connector, so no verified offers could be collected", domain.ErrCannotSearch)
+	}
+	return res, nil
+}
+
+// searchRaw dispatches one grounded text search to the provider family and
+// returns the raw text plus whether the family is prompt-only (no search
+// tool — its empty answers mean "cannot browse"). It is shared by the cart
+// search and the daily-offers search.
+func (e *Extractor) searchRaw(ctx context.Context, provider domain.AIProvider, prompt string, log *slog.Logger) (raw string, textOnly bool, err error) {
+	if log == nil {
+		log = slog.Default()
+	}
+	start := time.Now()
+	textOnly = false
+
+	switch provider.Type {
+	case domain.AIProviderGemini:
+		raw, err = e.geminiSearch(ctx, provider, prompt)
+	case domain.AIProviderAnthropic:
+		raw, err = e.anthropicSearch(ctx, provider, prompt)
+	case domain.AIProviderOpenAI:
+		raw, err = e.openAISearch(ctx, provider, prompt)
+	case domain.AIProviderOllamaWebSearch:
+		raw, err = e.ollamaSearch(ctx, provider, prompt, log)
+	case domain.AIProviderOpenAICompatible, domain.AIProviderOllama:
+		textOnly = true
+		raw, err = e.textChat(ctx, provider, prompt)
+	default:
+		err = fmt.Errorf("unsupported provider type %q", provider.Type)
+	}
+	log.Info("provider search call finished",
+		"family", provider.Type, "model", provider.Model,
+		"duration", time.Since(start), "err", err != nil,
+	)
+	return raw, textOnly, err
 }
 
 // hasAnyOffers reports whether at least one offer row was found anywhere.
