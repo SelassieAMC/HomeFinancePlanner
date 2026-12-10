@@ -326,6 +326,8 @@ func TestSearch_RejectsBadItems(t *testing.T) {
 		{"empty cart", domain.OfferSearchInput{}, "cart is empty"},
 		{"unknown product", domain.OfferSearchInput{Items: []domain.OfferSearchInputItem{{ProductID: 99}}}, "product 99 does not exist"},
 		{"duplicate product", domain.OfferSearchInput{Items: []domain.OfferSearchInputItem{{ProductID: 1}, {ProductID: 1}}}, "appears twice"},
+		{"free text without name", domain.OfferSearchInput{Items: []domain.OfferSearchInputItem{{ProductID: 0}}}, "product id or a name"},
+		{"duplicate free-text name", domain.OfferSearchInput{Items: []domain.OfferSearchInputItem{{ProductID: 0, Name: "Avocado"}, {ProductID: 0, Name: " avocado "}}}, "appears twice"},
 		{"bad name match value", domain.OfferSearchInput{Items: []domain.OfferSearchInputItem{{ProductID: 1}}, NameMatch: "nope"}, "unknown name match"},
 	}
 	for _, tt := range cases {
@@ -335,5 +337,74 @@ func TestSearch_RejectsBadItems(t *testing.T) {
 				t.Errorf("want validation error with %q, got %v", tt.wantMsg, err)
 			}
 		})
+	}
+}
+
+// A free-text item (product_id 0 + name) is snapshotted verbatim (trimmed),
+// never looked up, and carries no last-price calibration hint.
+func TestSearch_FreeTextItem(t *testing.T) {
+	store := &offerStoreFake{}
+	s := &OfferSearchService{
+		searches:      store,
+		products:      offerProductStoreFake{},
+		providers:     NewSettingsService(offerSettingsStoreFake{}, wrapBox{}, nil),
+		log:           slog.New(slog.NewTextHandler(io.Discard, nil)),
+		searchTimeout: time.Minute,
+	}
+	_, err := s.Search(context.Background(), domain.OfferSearchInput{
+		Items: []domain.OfferSearchInputItem{
+			{ProductID: 1},
+			{ProductID: 0, Name: "  Hass Avocado  ", Brand: "Calavo", Quantity: 3},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(store.created.Products) != 2 {
+		t.Fatalf("want 2 snapshot products, got %d", len(store.created.Products))
+	}
+	cat, free := store.created.Products[0], store.created.Products[1]
+	if cat.ProductID != 1 || cat.Name != "Avocado" || cat.Unit != "pc" {
+		t.Errorf("catalogue snapshot wrong: %+v", cat)
+	}
+	if free.ProductID != 0 || free.Name != "Hass Avocado" {
+		t.Errorf("free-text snapshot wrong: %+v", free)
+	}
+	if free.Brand != "Calavo" {
+		t.Errorf("free-text brand: %q", free.Brand)
+	}
+	if free.LastPriceCents != nil {
+		t.Errorf("free-text must have no last price, got %v", free.LastPriceCents)
+	}
+	if free.Quantity != 3 {
+		t.Errorf("free-text quantity: %v", free.Quantity)
+	}
+}
+
+// echoSnapshot matches the model's echoed products back by the shared product
+// key: catalogue lines by id, free-text lines by case-insensitive name; an
+// unmatched result keeps the model's own name.
+func TestEchoSnapshot(t *testing.T) {
+	snapshot := []domain.OfferSearchProduct{
+		{ProductID: 3, Name: "Olive Oil", Brand: "Basso"},
+		{ProductID: 0, Name: "Hass Avocado", Brand: "Calavo"},
+	}
+	res := &domain.OfferResult{
+		Products: []domain.OfferProductResult{
+			{ProductID: 3, Name: "Olive Oil (extra virgin)"},
+			{ProductID: 0, Name: "hass avocado "},
+			{ProductID: 0, Name: "Something else"},
+		},
+	}
+	echoSnapshot(res, snapshot)
+	p := res.Products
+	if p[0].Name != "Olive Oil" || p[0].Brand != "Basso" || p[0].ProductID != 3 {
+		t.Errorf("catalogue echo: %+v", p[0])
+	}
+	if p[1].Name != "Hass Avocado" || p[1].Brand != "Calavo" || p[1].ProductID != 0 {
+		t.Errorf("free-text echo: %+v", p[1])
+	}
+	if p[2].Name != "Something else" || p[2].Brand != "" {
+		t.Errorf("unmatched must keep model name: %+v", p[2])
 	}
 }

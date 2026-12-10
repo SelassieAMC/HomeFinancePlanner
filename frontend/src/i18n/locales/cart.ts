@@ -38,6 +38,7 @@ export const cart: LocaleBundle = {
       label: 'Product',
       aria: 'Add a product to the cart',
       placeholder: 'Add a product by name…',
+      addButton: 'Add',
     },
     search: {
       offers: 'Search offers',
@@ -164,6 +165,7 @@ export const cart: LocaleBundle = {
       label: 'Produkt',
       aria: 'Produkt in den Warenkorb legen',
       placeholder: 'Produkt nach Namen hinzufügen…',
+      addButton: 'Hinzufügen',
     },
     search: {
       offers: 'Angebote suchen',
@@ -291,6 +293,7 @@ export const cart: LocaleBundle = {
       label: 'Producto',
       aria: 'Añadir un producto al carrito',
       placeholder: 'Añadir un producto por nombre…',
+      addButton: 'Añadir',
     },
     search: {
       offers: 'Buscar ofertas',

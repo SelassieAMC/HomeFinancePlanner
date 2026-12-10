@@ -10,7 +10,7 @@ import { useAsync } from '../../hooks/useAsync';
 import { usePolling } from '../../hooks/usePolling';
 import { formatCents } from '../../lib/money';
 import { Button, Card, Tabs, EmptyState, ErrorMessage, Field, ProductAutocomplete, Spinner, ConfirmDialog } from '../../components/ui';
-import { useCart } from './CartContext';
+import { useCart, cartItemKey } from './CartContext';
 import { OfferResultView } from './OfferResultView';
 
 type Phase = 'cart' | 'searching' | 'result' | 'failed';
@@ -139,6 +139,7 @@ export function CartPage() {
       const res = await cartApi.search({
         items: cart.items.map((it) => ({
           product_id: it.product_id,
+          name: it.product_id === 0 ? it.name : undefined,
           quantity: it.quantity,
           brand: it.brand || undefined,
         })),
@@ -191,6 +192,14 @@ export function CartPage() {
     setResult(null);
     setPhase('cart');
     setSearchParams({});
+  }
+
+  /** Adds the typed name as a free-text cart item (no catalogue product). */
+  function addFreeText() {
+    const name = pickName.trim();
+    if (!name) return;
+    cart.addText(name);
+    setPickName('');
   }
 
   async function confirmDiscardSearch() {
@@ -254,7 +263,7 @@ export function CartPage() {
           ) : (
             <ul className="cart-items">
               {cart.items.map((it) => (
-                <li key={it.product_id} className="cart-row">
+                <li key={cartItemKey(it)} className="cart-row">
                   <span className="cart-name">
                     {it.name}
                     {it.brand && <span className="item-brand"> {it.brand}</span>}
@@ -264,7 +273,7 @@ export function CartPage() {
                       type="button"
                       className="icon-btn"
                       aria-label={t('qty.decreaseAria', { name: it.name })}
-                      onClick={() => cart.setQuantity(it.product_id, it.quantity - 1)}
+                      onClick={() => cart.setQuantity(cartItemKey(it), it.quantity - 1)}
                     >
                       −
                     </button>
@@ -273,7 +282,7 @@ export function CartPage() {
                       type="button"
                       className="icon-btn"
                       aria-label={t('qty.increaseAria', { name: it.name })}
-                      onClick={() => cart.setQuantity(it.product_id, it.quantity + 1)}
+                      onClick={() => cart.setQuantity(cartItemKey(it), it.quantity + 1)}
                     >
                       +
                     </button>
@@ -288,7 +297,7 @@ export function CartPage() {
                     className="icon-btn"
                     title={t('remove.title')}
                     aria-label={t('remove.aria', { name: it.name })}
-                    onClick={() => cart.remove(it.product_id)}
+                    onClick={() => cart.remove(cartItemKey(it))}
                   >
                     ✕
                   </button>
@@ -303,13 +312,26 @@ export function CartPage() {
                 value={pickName}
                 onValueChange={setPickName}
                 onPick={(product) => {
-                  if (product) cart.add(product);
-                  setPickName('');
+                  if (product) {
+                    cart.add(product);
+                    setPickName('');
+                  } else {
+                    // No catalogue match (Enter on a free-text name) — add it as
+                    // a free-text item.
+                    addFreeText();
+                  }
                 }}
                 ariaLabel={t('add.aria')}
                 placeholder={t('add.placeholder')}
               />
             </Field>
+            <Button
+              variant="secondary"
+              onClick={addFreeText}
+              disabled={busy || pickName.trim() === ''}
+            >
+              {t('add.addButton')}
+            </Button>
           </div>
 
           <div className="camera-row">

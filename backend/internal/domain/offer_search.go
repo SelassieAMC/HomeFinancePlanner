@@ -2,6 +2,8 @@ package domain
 
 import (
 	"errors"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -61,7 +63,7 @@ func (a OfferAvailability) Unavailable() bool {
 // product at search time (name, brand, unit, last known price), so the result
 // stays renderable even if the product is later edited or merged.
 type OfferSearchProduct struct {
-	ProductID      int64   `json:"product_id"`
+	ProductID      int64   `json:"product_id"` // 0 = free-text item (Name carries the typed text)
 	Name           string  `json:"name"`
 	Brand          string  `json:"brand,omitempty"` // product brand hint; the AI returns a brand per offer
 	Unit           string  `json:"unit,omitempty"`
@@ -146,8 +148,21 @@ type OfferSearchInput struct {
 // brand preference overriding the product's own brand hint.
 type OfferSearchInputItem struct {
 	ProductID int64   `json:"product_id"`
+	Name      string  `json:"name,omitempty"`     // free-text item when product_id is 0
 	Quantity  float64 `json:"quantity,omitempty"` // default 1
 	Brand     string  `json:"brand,omitempty"`
+}
+
+// OfferProductKey returns the stable join key for a cart line or a result
+// product: the product id when set, else the lower-cased trimmed name. It lets
+// the model's echoed products be matched back to the request without treating
+// every free-text line (id 0) as the same product, and (Phase 2) joins the
+// basket totals the same way.
+func OfferProductKey(productID int64, name string) string {
+	if productID > 0 {
+		return strconv.FormatInt(productID, 10)
+	}
+	return strings.ToLower(strings.TrimSpace(name))
 }
 
 // ErrCannotSearch is returned by the extractor when the configured provider

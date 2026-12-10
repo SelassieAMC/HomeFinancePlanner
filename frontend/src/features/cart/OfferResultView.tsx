@@ -3,6 +3,7 @@ import i18n from '../../i18n';
 import type { OfferResult } from '../../types/domain';
 import { formatCents } from '../../lib/money';
 import { EmptyState } from '../../components/ui';
+import { cartItemKey } from './CartContext';
 
 // OfferResultView renders a persisted offer search read-only, in the same
 // style as the accepted-bill view: one collapsible panel per product with an
@@ -26,7 +27,7 @@ export function OfferResultView({ result }: { result: OfferResult }) {
           {products.map((product) => {
             const offers = product.offers ?? [];
             return (
-            <details className="item-panel" key={product.product_id} open>
+            <details className="item-panel" key={cartItemKey(product)} open>
               <summary>
                 <span className="item-title">
                   <span className="item-name">{product.name}</span>

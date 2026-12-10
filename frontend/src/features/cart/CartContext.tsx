@@ -15,6 +15,7 @@ import type { Product } from '../../types/domain';
  * edits after adding are not picked up (the search re-reads them server-side).
  */
 export interface CartItem {
+  /** Catalogue product id; 0 = free-text item (the name is typed, no product row). */
   product_id: number;
   name: string;
   brand?: string;
@@ -24,12 +25,21 @@ export interface CartItem {
   last_price_cents?: number;
 }
 
+/** Stable per-item key: catalogue items key by product id, free-text items by
+ *  their lower-cased trimmed name (used for dedup, quantity, removal and React
+ *  keys — a free-text item's product_id is always 0). */
+export function cartItemKey(item: Pick<CartItem, 'product_id' | 'name'>): string {
+  return item.product_id > 0 ? `id:${item.product_id}` : `text:${item.name.trim().toLowerCase()}`;
+}
+
 interface CartContextValue {
   items: CartItem[];
   /** Upserts the product (or overrides its quantity when already present). */
   add: (product: Product, quantity?: number) => void;
-  setQuantity: (productId: number, quantity: number) => void;
-  remove: (productId: number) => void;
+  /** Adds a free-text item (no catalogue product), deduped by name. */
+  addText: (name: string, brand?: string, quantity?: number) => void;
+  setQuantity: (key: string, quantity: number) => void;
+  remove: (key: string) => void;
   clear: () => void;
   has: (productId: number) => boolean;
   count: number;
@@ -49,7 +59,11 @@ function loadCart(): CartItem[] {
     if (!Array.isArray(parsed)) return [];
     return parsed.filter(
       (it): it is CartItem =>
-        typeof it === 'object' && it !== null && typeof (it as CartItem).product_id === 'number',
+        typeof it === 'object' &&
+        it !== null &&
+        typeof (it as CartItem).product_id === 'number' &&
+        typeof (it as CartItem).name === 'string' &&
+        (it as CartItem).name.trim() !== '',
     );
   } catch {
     return []; // private mode / corrupted entry — the cart is non-critical
@@ -96,16 +110,35 @@ export function CartProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const setQuantity = useCallback((productId: number, quantity: number) => {
+  const addText = useCallback((name: string, brand?: string, quantity = 1) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    const key = trimmed.toLowerCase();
+    setItems((prev) => {
+      const existing = prev.find(
+        (it) => it.product_id === 0 && it.name.trim().toLowerCase() === key,
+      );
+      if (existing) {
+        return prev.map((it) =>
+          it.product_id === 0 && it.name.trim().toLowerCase() === key
+            ? { ...it, quantity: it.quantity + quantity }
+            : it,
+        );
+      }
+      return [...prev, { product_id: 0, name: trimmed, brand, quantity }];
+    });
+  }, []);
+
+  const setQuantity = useCallback((key: string, quantity: number) => {
     setItems((prev) =>
       quantity > 0
-        ? prev.map((it) => (it.product_id === productId ? { ...it, quantity } : it))
-        : prev.filter((it) => it.product_id !== productId),
+        ? prev.map((it) => (cartItemKey(it) === key ? { ...it, quantity } : it))
+        : prev.filter((it) => cartItemKey(it) !== key),
     );
   }, []);
 
-  const remove = useCallback((productId: number) => {
-    setItems((prev) => prev.filter((it) => it.product_id !== productId));
+  const remove = useCallback((key: string) => {
+    setItems((prev) => prev.filter((it) => cartItemKey(it) !== key));
   }, []);
 
   const clear = useCallback(() => setItems([]), []);
@@ -114,13 +147,14 @@ export function CartProvider({ children }: { children: ReactNode }) {
     () => ({
       items,
       add,
+      addText,
       setQuantity,
       remove,
       clear,
       has: (productId: number) => items.some((it) => it.product_id === productId),
       count: items.length,
     }),
-    [items, add, setQuantity, remove, clear],
+    [items, add, addText, setQuantity, remove, clear],
   );
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;

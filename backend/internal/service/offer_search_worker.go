@@ -122,21 +122,33 @@ func (s *OfferSearchService) runSearch(ctx context.Context, provider domain.AIPr
 	}
 	prompt := BuildOffersPrompt(head, search.Products, storeNames, search.Stores, search.NameMatch)
 	res, err := s.searcher.SearchOffers(ctx, provider, prompt, log)
-	// The wire echoes product ids from the request; keep the snapshot's names
-	// authoritative so renamed products still render the result correctly.
-	for i := range res.Products {
-		for _, line := range search.Products {
-			if line.ProductID == res.Products[i].ProductID {
-				res.Products[i].Name = line.Name
-				if res.Products[i].Brand == "" {
-					res.Products[i].Brand = line.Brand
-				}
-				break
-			}
-		}
-	}
+	// The wire echoes products from the request; keep the snapshot's names (and
+	// ids) authoritative so renamed products — and free-text lines — render the
+	// result correctly.
+	echoSnapshot(&res, search.Products)
 	*out = res
 	return err
+}
+
+// echoSnapshot copies the snapshot's authoritative names, ids and brands back
+// onto the model's echoed products, matching by the shared product key (id
+// when set, else lower-cased trimmed name). A result product that matches no
+// snapshot line keeps the model's own name.
+func echoSnapshot(res *domain.OfferResult, snapshot []domain.OfferSearchProduct) {
+	for i := range res.Products {
+		key := domain.OfferProductKey(res.Products[i].ProductID, res.Products[i].Name)
+		for _, line := range snapshot {
+			if domain.OfferProductKey(line.ProductID, line.Name) != key {
+				continue
+			}
+			res.Products[i].ProductID = line.ProductID
+			res.Products[i].Name = line.Name
+			if res.Products[i].Brand == "" {
+				res.Products[i].Brand = line.Brand
+			}
+			break
+		}
+	}
 }
 
 // describeSearchError turns raw search errors into actionable messages. The

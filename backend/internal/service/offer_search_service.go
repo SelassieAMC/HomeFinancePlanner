@@ -144,42 +144,66 @@ func (s *OfferSearchService) Search(ctx context.Context, in domain.OfferSearchIn
 	}
 
 	snapshot := make([]domain.OfferSearchProduct, 0, len(in.Items))
-	seen := map[int64]bool{}
+	seenIDs := map[int64]bool{}
+	seenNames := map[string]bool{}
 	for _, item := range in.Items {
-		if item.ProductID <= 0 {
-			return domain.OfferSearch{}, validationError("each cart item needs a product id")
-		}
-		if seen[item.ProductID] {
-			return domain.OfferSearch{}, validationError("product %d appears twice in the cart", item.ProductID)
-		}
-		seen[item.ProductID] = true
-		product, err := s.products.GetByID(ctx, item.ProductID)
-		if err != nil {
-			if errors.Is(err, domain.ErrNotFound) {
-				return domain.OfferSearch{}, validationError("product %d does not exist", item.ProductID)
-			}
-			return domain.OfferSearch{}, fmt.Errorf("load product %d: %w", item.ProductID, err)
-		}
 		quantity := 1.0
 		if item.Quantity > 0 {
 			quantity = item.Quantity
 		}
-		line := domain.OfferSearchProduct{
-			ProductID: product.ID,
-			Name:      product.Name,
-			Unit:      product.Unit,
-			Quantity:  quantity,
+		switch {
+		case item.ProductID > 0:
+			// Catalogue line: dedup by product id and snapshot the product.
+			if seenIDs[item.ProductID] {
+				return domain.OfferSearch{}, validationError("product %d appears twice in the cart", item.ProductID)
+			}
+			seenIDs[item.ProductID] = true
+			product, err := s.products.GetByID(ctx, item.ProductID)
+			if err != nil {
+				if errors.Is(err, domain.ErrNotFound) {
+					return domain.OfferSearch{}, validationError("product %d does not exist", item.ProductID)
+				}
+				return domain.OfferSearch{}, fmt.Errorf("load product %d: %w", item.ProductID, err)
+			}
+			line := domain.OfferSearchProduct{
+				ProductID: product.ID,
+				Name:      product.Name,
+				Unit:      product.Unit,
+				Quantity:  quantity,
+			}
+			if item.Brand != "" {
+				line.Brand = item.Brand
+			} else {
+				line.Brand = product.Brand
+			}
+			if product.BestPriceCents != nil && product.PriceCurrency != "" {
+				line.LastPriceCents = product.BestPriceCents
+				line.Currency = product.PriceCurrency
+			}
+			snapshot = append(snapshot, line)
+
+		case strings.TrimSpace(item.Name) != "":
+			// Free-text line: use the typed name verbatim (trimmed), never
+			// looked up, never find-or-created. Dedup by case-insensitive name.
+			name := strings.TrimSpace(item.Name)
+			key := strings.ToLower(name)
+			if seenNames[key] {
+				return domain.OfferSearch{}, validationError("item %q appears twice in the cart", name)
+			}
+			seenNames[key] = true
+			line := domain.OfferSearchProduct{
+				ProductID: 0,
+				Name:      name,
+				Quantity:  quantity,
+			}
+			if item.Brand != "" {
+				line.Brand = item.Brand
+			}
+			snapshot = append(snapshot, line)
+
+		default:
+			return domain.OfferSearch{}, validationError("each cart item needs a product id or a name")
 		}
-		if item.Brand != "" {
-			line.Brand = item.Brand
-		} else {
-			line.Brand = product.Brand
-		}
-		if product.BestPriceCents != nil && product.PriceCurrency != "" {
-			line.LastPriceCents = product.BestPriceCents
-			line.Currency = product.PriceCurrency
-		}
-		snapshot = append(snapshot, line)
 	}
 
 	provider, err := s.providers.DefaultSearchProvider(ctx)

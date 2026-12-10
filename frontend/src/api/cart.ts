@@ -3,9 +3,11 @@ import type { OfferSearch, OfferSearchStatus } from '../types/domain';
 
 const BASE = '/api/v1';
 
-/** One confirmed cart line: the product plus an optional brand preference. */
+/** One confirmed cart line: the product plus an optional brand preference.
+ *  `product_id: 0` with a `name` is a free-text item (no catalogue product). */
 export interface CartSearchInputItem {
   product_id: number;
+  name?: string;
   quantity?: number;
   brand?: string;
 }
