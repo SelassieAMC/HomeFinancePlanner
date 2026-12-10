@@ -118,7 +118,6 @@ export function OffersCard() {
   }
 
   const runState = status.data;
-  const neverRun = runState == null || runState.last_run === '';
   const lastFailed = runState != null && !!runState.last_error;
   // Visible when there is something to show today, or the snapshot has never
   // been refreshed (a fresh install needs the button), or the last pull failed.
