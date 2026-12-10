@@ -37,6 +37,15 @@ const (
 	settingsKeyOfferLastError = "offer_last_error"
 )
 
+// settingsKeyFlyerURL stores the Adapter B flyer PDF URL (the de-risk gate:
+// ONE store). Empty = off — the daily run only does the web-search pull.
+const settingsKeyFlyerURL = "flyer_url"
+
+// settingsKeyOfferFlyerError stores the Adapter B (flyer) pipeline's last
+// failure. It is separate from settingsKeyOfferLastError so a fragile flyer
+// read never marks the proven web-search pull as failed.
+const settingsKeyOfferFlyerError = "offer_flyer_error"
+
 // DefaultBaseCurrency is the base currency when the user has not set one.
 const DefaultBaseCurrency = "USD"
 
@@ -303,8 +312,35 @@ func (s *SettingsService) SaveRegion(ctx context.Context, region string) (string
 	return region, nil
 }
 
+// FlyerURL returns the Adapter B flyer PDF URL (the de-risk gate: one store).
+// Empty means "off" — the daily run only does the web-search pull. A missing
+// key is not an error.
+func (s *SettingsService) FlyerURL(ctx context.Context) (string, error) {
+	raw, err := s.settings.Get(ctx, settingsKeyFlyerURL)
+	if errors.Is(err, domain.ErrNotFound) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(raw), nil
+}
+
+// SaveFlyerURL persists (or clears, when empty) the Adapter B flyer URL.
+func (s *SettingsService) SaveFlyerURL(ctx context.Context, url string) (string, error) {
+	url = strings.TrimSpace(url)
+	if len(url) > 500 {
+		return "", validationError("flyer URL must be at most 500 characters")
+	}
+	if err := s.settings.Put(ctx, settingsKeyFlyerURL, url); err != nil {
+		return "", fmt.Errorf("save flyer URL: %w", err)
+	}
+	return url, nil
+}
+
 // OfferRunState returns the daily-offers run marker (last success + last
-// failure). Missing keys read as empty — never an error.
+// failure, plus the Adapter B flyer pipeline's own failure). Missing keys read
+// as empty — never an error.
 func (s *SettingsService) OfferRunState(ctx context.Context) (domain.OfferRunState, error) {
 	lastRun, err := s.settings.Get(ctx, settingsKeyOfferLastRun)
 	if errors.Is(err, domain.ErrNotFound) {
@@ -318,7 +354,13 @@ func (s *SettingsService) OfferRunState(ctx context.Context) (domain.OfferRunSta
 	} else if err != nil {
 		return domain.OfferRunState{}, err
 	}
-	return domain.OfferRunState{LastRun: lastRun, LastError: lastError}, nil
+	flyerError, err := s.settings.Get(ctx, settingsKeyOfferFlyerError)
+	if errors.Is(err, domain.ErrNotFound) {
+		flyerError = ""
+	} else if err != nil {
+		return domain.OfferRunState{}, err
+	}
+	return domain.OfferRunState{LastRun: lastRun, LastError: lastError, FlyerError: flyerError}, nil
 }
 
 // MarkOfferRunSuccess records a successful daily pull: the timestamp plus a
@@ -334,6 +376,19 @@ func (s *SettingsService) MarkOfferRunSuccess(ctx context.Context, when time.Tim
 // success timestamp untouched (the UI still shows when the snapshot is from).
 func (s *SettingsService) MarkOfferRunFailure(ctx context.Context, msg string) error {
 	return s.settings.Put(ctx, settingsKeyOfferLastError, msg)
+}
+
+// MarkFlyerRunSuccess clears the Adapter B (flyer) failure marker — a flyer
+// read that fetched and read the PDF without error.
+func (s *SettingsService) MarkFlyerRunSuccess(ctx context.Context) error {
+	return s.settings.Put(ctx, settingsKeyOfferFlyerError, "")
+}
+
+// MarkFlyerRunFailure records the Adapter B (flyer) pipeline's last failure.
+// It is separate from the web-search marker so a fragile flyer read never
+// marks the proven pull as failed.
+func (s *SettingsService) MarkFlyerRunFailure(ctx context.Context, msg string) error {
+	return s.settings.Put(ctx, settingsKeyOfferFlyerError, msg)
 }
 
 func (s *SettingsService) storedProviders(ctx context.Context) ([]domain.AIProvider, error) {

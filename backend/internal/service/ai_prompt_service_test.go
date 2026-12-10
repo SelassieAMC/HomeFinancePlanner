@@ -353,6 +353,15 @@ func TestAIPromptMigrationSeedMatchesDefaults(t *testing.T) {
 	if daily.Content != defaultPrompt(domain.PromptKeyDailyOffers) {
 		t.Errorf("seeded daily_offers drifted from the built-in default")
 	}
+	// Migration 0049 seeds the flyer-extraction prompt the same way (new row; there
+	// is no prior seed to refresh).
+	flyer, err := repo.GetByKey(ctx, domain.PromptKeyFlyerExtraction)
+	if err != nil {
+		t.Fatalf("get seeded flyer-extraction prompt: %v", err)
+	}
+	if flyer.Content != defaultPrompt(domain.PromptKeyFlyerExtraction) {
+		t.Errorf("seeded flyer_extraction drifted from the built-in default")
+	}
 }
 
 // openRawSQLite opens a plain SQLite database without applying migrations

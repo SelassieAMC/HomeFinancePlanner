@@ -36,7 +36,7 @@ func TestOfferRepository_ReplaceAndList(t *testing.T) {
 		{StoreName: "Lidl", ProductID: &eggs, MatchedName: "Eggs", PriceCents: 199, Currency: "EUR", ValidFrom: "2026-12-10", ValidTo: "", SourceKind: domain.OfferSourceWebSearch},
 		{StoreName: "Aldi", MatchedName: "Cheese", PriceCents: 299, Currency: "EUR", ValidFrom: "2026-12-10", ValidTo: "2026-12-12", SourceKind: domain.OfferSourceWebSearch}, // unmatched (product_id nil)
 	}
-	if err := repo.Replace(ctx, offers); err != nil {
+	if err := repo.ReplaceKind(ctx, domain.OfferSourceWebSearch, offers); err != nil {
 		t.Fatalf("replace: %v", err)
 	}
 
@@ -92,7 +92,7 @@ func TestOfferRepository_ReplaceAndList(t *testing.T) {
 	}
 
 	// Replace with an empty slice clears the table.
-	if err := repo.Replace(ctx, nil); err != nil {
+	if err := repo.ReplaceKind(ctx, domain.OfferSourceWebSearch, nil); err != nil {
 		t.Fatalf("clear: %v", err)
 	}
 	empty, err := repo.List(ctx, domain.OfferFilters{Match: "all"})
@@ -101,6 +101,41 @@ func TestOfferRepository_ReplaceAndList(t *testing.T) {
 	}
 	if len(empty) != 0 {
 		t.Fatalf("after clear = %d, want 0", len(empty))
+	}
+}
+
+func TestOfferRepository_ReplaceKindIsPerSource(t *testing.T) {
+	db := newTestDB(t)
+	ctx := context.Background()
+	repo := NewOfferRepository(db)
+
+	seed := func(query string, args ...any) {
+		t.Helper()
+		if _, err := db.ExecContext(ctx, query, args...); err != nil {
+			t.Fatalf("seed %q: %v", query, err)
+		}
+	}
+	seed(`INSERT INTO products (id, name, created_at, updated_at) VALUES (11, 'Milk', 100, 100)`)
+
+	web := domain.StoreOffer{StoreName: "REWE", MatchedName: "Milk", PriceCents: 99, Currency: "EUR", ValidFrom: "2026-12-10", SourceKind: domain.OfferSourceWebSearch}
+	flyer := domain.StoreOffer{StoreName: "REWE", MatchedName: "Milk", PriceCents: 89, Currency: "EUR", ValidFrom: "2026-12-10", SourceKind: domain.OfferSourceFlyer}
+	if err := repo.ReplaceKind(ctx, domain.OfferSourceWebSearch, []domain.StoreOffer{web}); err != nil {
+		t.Fatalf("replace web: %v", err)
+	}
+	if err := repo.ReplaceKind(ctx, domain.OfferSourceFlyer, []domain.StoreOffer{flyer}); err != nil {
+		t.Fatalf("replace flyer: %v", err)
+	}
+
+	// Replacing only the flyer partition leaves the web-search row untouched.
+	if err := repo.ReplaceKind(ctx, domain.OfferSourceFlyer, nil); err != nil {
+		t.Fatalf("clear flyer: %v", err)
+	}
+	rows, err := repo.List(ctx, domain.OfferFilters{Match: "all"})
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if len(rows) != 1 || rows[0].SourceKind != domain.OfferSourceWebSearch {
+		t.Fatalf("after clearing flyer = %+v, want only the web-search row", rows)
 	}
 }
 

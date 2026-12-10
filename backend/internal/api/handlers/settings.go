@@ -125,3 +125,31 @@ func (h *SettingsHandler) SaveRegion(w http.ResponseWriter, r *http.Request) {
 	}
 	respondJSON(w, r, http.StatusOK, regionRequest{Region: region})
 }
+
+type flyerURLRequest struct {
+	URL string `json:"url"`
+}
+
+// GetFlyerURL returns the Adapter B flyer PDF URL (empty = off).
+func (h *SettingsHandler) GetFlyerURL(w http.ResponseWriter, r *http.Request) {
+	url, err := h.Svc.FlyerURL(r.Context())
+	if err != nil {
+		respondServiceError(w, r, err)
+		return
+	}
+	respondJSON(w, r, http.StatusOK, flyerURLRequest{URL: url})
+}
+
+// SaveFlyerURL sets (or clears, when empty) the Adapter B flyer PDF URL.
+func (h *SettingsHandler) SaveFlyerURL(w http.ResponseWriter, r *http.Request) {
+	var req flyerURLRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	url, err := h.Svc.SaveFlyerURL(r.Context(), req.URL)
+	if err != nil {
+		respondServiceError(w, r, err)
+		return
+	}
+	respondJSON(w, r, http.StatusOK, flyerURLRequest{URL: url})
+}

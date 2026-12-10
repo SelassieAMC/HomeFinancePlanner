@@ -147,6 +147,33 @@ export function SettingsPage() {
     }
   }
 
+  // --- Adapter B flyer URL (de-risk gate: ONE store) -------------------------
+  const flyerUrl = useAsync(() => settingsApi.getFlyerUrl(), []);
+  const [flyerUrlValue, setFlyerUrlValue] = useState('');
+  const [flyerUrlSaving, setFlyerUrlSaving] = useState(false);
+  const [flyerUrlError, setFlyerUrlError] = useState<string | null>(null);
+  const [flyerUrlSaved, setFlyerUrlSaved] = useState(false);
+  useEffect(() => {
+    if (flyerUrl.data && flyerUrlValue === '') {
+      setFlyerUrlValue(flyerUrl.data.url);
+    }
+  }, [flyerUrl.data, flyerUrlValue]);
+
+  async function handleSaveFlyerUrl() {
+    setFlyerUrlSaving(true);
+    setFlyerUrlError(null);
+    setFlyerUrlSaved(false);
+    try {
+      const result = await settingsApi.saveFlyerUrl(flyerUrlValue);
+      setFlyerUrlValue(result.url);
+      setFlyerUrlSaved(true);
+    } catch (err) {
+      setFlyerUrlError(err instanceof Error ? err.message : t('flyerUrl.saveError'));
+    } finally {
+      setFlyerUrlSaving(false);
+    }
+  }
+
   const [drafts, setDrafts] = useState<DraftProvider[] | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -366,6 +393,32 @@ export function SettingsPage() {
         </form>
         {regionError && <ErrorMessage message={regionError} />}
         {regionSaved && <div className="hint-banner">{t('region.saved')}</div>}
+        </Card>
+
+        <Card title={t('flyerUrl.title')} help={t('flyerUrl.hint')}>
+        <form
+          className="form-row"
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleSaveFlyerUrl();
+          }}
+        >
+          <input
+            value={flyerUrlValue}
+            placeholder={t('flyerUrl.placeholder')}
+            onChange={(e) => {
+              setFlyerUrlValue(e.target.value);
+              setFlyerUrlSaved(false);
+            }}
+            aria-label={t('flyerUrl.aria')}
+            disabled={flyerUrl.loading || flyerUrlSaving}
+          />
+          <Button type="submit" disabled={flyerUrlSaving || flyerUrl.loading}>
+            {flyerUrlSaving ? t('flyerUrl.saving') : t('flyerUrl.save')}
+          </Button>
+        </form>
+        {flyerUrlError && <ErrorMessage message={flyerUrlError} />}
+        {flyerUrlSaved && <div className="hint-banner">{t('flyerUrl.saved')}</div>}
         </Card>
         </>
       )}

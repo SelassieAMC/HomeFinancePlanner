@@ -42,8 +42,12 @@ func fromPDF(ctx context.Context, data []byte, opts Options) ([]ProcessedImage, 
 			candidates = append(candidates, img)
 		}
 	}
-	if len(candidates) > maxPDFPages {
-		return nil, fmt.Errorf("a scanned PDF may have at most %d image pages — this one has %d", maxPDFPages, len(candidates))
+	pageCap := opts.MaxPages
+	if pageCap <= 0 {
+		pageCap = maxPDFPages
+	}
+	if len(candidates) > pageCap {
+		return nil, fmt.Errorf("a scanned PDF may have at most %d image pages — this one has %d", pageCap, len(candidates))
 	}
 
 	outs := make([]ProcessedImage, 0, len(candidates))

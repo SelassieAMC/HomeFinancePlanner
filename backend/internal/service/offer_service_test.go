@@ -38,7 +38,8 @@ func TestBuildDailyOffersPrompt_IncludesRegionAndWatchlist(t *testing.T) {
 type fakeOfferStore struct {
 	OfferStore
 	watchlist []domain.WatchlistProduct
-	replaced  []domain.StoreOffer
+	replaced  []domain.StoreOffer // last web-search partition
+	flyer     []domain.StoreOffer // last flyer partition
 	replacedN bool
 }
 
@@ -46,7 +47,11 @@ func (f *fakeOfferStore) WatchlistProducts(context.Context, string, int) ([]doma
 	return f.watchlist, nil
 }
 
-func (f *fakeOfferStore) Replace(_ context.Context, offers []domain.StoreOffer) error {
+func (f *fakeOfferStore) ReplaceKind(_ context.Context, kind domain.OfferSourceKind, offers []domain.StoreOffer) error {
+	if kind == domain.OfferSourceFlyer {
+		f.flyer = offers
+		return nil
+	}
 	f.replaced = offers
 	f.replacedN = true
 	return nil
@@ -108,17 +113,46 @@ func (f fakeDailySearcher) SearchDailyOffers(context.Context, domain.AIProvider,
 	return f.res, f.err
 }
 
+// fakeFlyerExtractor stubs the Adapter B pipeline: FetchFlyer records the URL
+// and returns a canned PDF, ExtractFlyer returns a canned result (or error).
+type fakeFlyerExtractor struct {
+	FlyerExtractor
+	pdf     []byte
+	res     domain.DailyOffersResult
+	err     error
+	fetched string
+}
+
+func (f *fakeFlyerExtractor) FetchFlyer(_ context.Context, url string) ([]byte, error) {
+	f.fetched = url
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.pdf, nil
+}
+
+func (f *fakeFlyerExtractor) ExtractFlyer(context.Context, []domain.ReceiptFile, domain.AIProvider, string) (domain.DailyOffersResult, error) {
+	if f.err != nil {
+		return domain.DailyOffersResult{}, f.err
+	}
+	return f.res, nil
+}
+
 // offerRegionSettingsFake supplies a search provider, an empty region, and a
 // write-through put map so the run-marker assertions can inspect what the
 // service recorded.
 type offerRegionSettingsFake struct {
 	SettingsStore
-	puts map[string]string
+	puts     map[string]string
+	flyerURL string
 }
 
 func (f *offerRegionSettingsFake) Get(_ context.Context, key string) (string, error) {
 	if key == "ai_providers" {
 		return `[{"id":"p1","type":"gemini","model":"gemini-2"}]`, nil
+	}
+	if key == "flyer_url" && f.flyerURL != "" {
+		return f.flyerURL, nil
 	}
 	if v, ok := f.puts[key]; ok {
 		return v, nil
@@ -134,7 +168,7 @@ func (f *offerRegionSettingsFake) Put(_ context.Context, key, value string) erro
 	return nil
 }
 
-func newOfferTestService(store *fakeOfferStore, searcher DailyOffersSearcher) (*OfferService, *offerRegionSettingsFake) {
+func newOfferTestService(store *fakeOfferStore, searcher DailyOffersSearcher, flyer FlyerExtractor) (*OfferService, *offerRegionSettingsFake) {
 	settingsStore := &offerRegionSettingsFake{}
 	settings := NewSettingsService(settingsStore, wrapBox{}, nil)
 	return &OfferService{
@@ -145,6 +179,7 @@ func newOfferTestService(store *fakeOfferStore, searcher DailyOffersSearcher) (*
 		providers: settings,
 		prompts:   fakeOfferPromptResolver{},
 		searcher:  searcher,
+		flyer:     flyer,
 		timeout:   time.Minute,
 		log:       slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}, settingsStore
@@ -152,7 +187,7 @@ func newOfferTestService(store *fakeOfferStore, searcher DailyOffersSearcher) (*
 
 func TestOfferService_RunDaily_EmptyWatchlistClears(t *testing.T) {
 	store := &fakeOfferStore{}
-	s, _ := newOfferTestService(store, fakeDailySearcher{})
+	s, _ := newOfferTestService(store, fakeDailySearcher{}, &fakeFlyerExtractor{})
 	if err := s.RunDaily(context.Background(), "2026-12-10"); err != nil {
 		t.Fatalf("empty watchlist must not error: %v", err)
 	}
@@ -171,7 +206,7 @@ func TestOfferService_RunDaily_MatchesEchoedProduct(t *testing.T) {
 			{ProductID: 0, ProductName: "Something unlisted", StoreName: "Lidl", PriceCents: 50, Currency: "EUR"},
 		},
 	}}
-	s, _ := newOfferTestService(store, searcher)
+	s, _ := newOfferTestService(store, searcher, &fakeFlyerExtractor{})
 	if err := s.RunDaily(context.Background(), "2026-12-10"); err != nil {
 		t.Fatalf("run daily: %v", err)
 	}
@@ -204,7 +239,7 @@ func TestOfferService_RunDaily_UnmatchedFallsBackToCatalogue(t *testing.T) {
 			{ProductID: 0, ProductName: "Tomatoes", StoreName: "REWE", PriceCents: 199, Currency: "EUR"},
 		},
 	}}
-	s, _ := newOfferTestService(store, searcher)
+	s, _ := newOfferTestService(store, searcher, &fakeFlyerExtractor{})
 	if err := s.RunDaily(context.Background(), "2026-12-10"); err != nil {
 		t.Fatalf("run daily: %v", err)
 	}
@@ -221,7 +256,7 @@ func TestOfferService_RunDaily_CannotSearch(t *testing.T) {
 		watchlist: []domain.WatchlistProduct{{ProductID: 3, Name: "Milk 1L"}},
 	}
 	searcher := fakeDailySearcher{res: domain.DailyOffersResult{CannotSearch: true, Reason: "no browser"}}
-	s, _ := newOfferTestService(store, searcher)
+	s, _ := newOfferTestService(store, searcher, &fakeFlyerExtractor{})
 	err := s.RunDaily(context.Background(), "2026-12-10")
 	if !errors.Is(err, domain.ErrCannotSearch) {
 		t.Fatalf("want ErrCannotSearch, got %v", err)
@@ -232,7 +267,7 @@ func TestOfferService_RunDaily_CannotSearch(t *testing.T) {
 }
 
 func TestOfferService_List_RejectsBadMatch(t *testing.T) {
-	s, _ := newOfferTestService(&fakeOfferStore{}, fakeDailySearcher{})
+	s, _ := newOfferTestService(&fakeOfferStore{}, fakeDailySearcher{}, &fakeFlyerExtractor{})
 	_, err := s.List(context.Background(), domain.OfferFilters{Match: "nope"})
 	if !errors.Is(err, domain.ErrValidation) {
 		t.Fatalf("want validation error, got %v", err)
@@ -246,7 +281,7 @@ func TestOfferService_RunDaily_RecordsSuccessMarker(t *testing.T) {
 	searcher := fakeDailySearcher{res: domain.DailyOffersResult{
 		Offers: []domain.DailyOffer{{ProductID: 3, ProductName: "Milk", StoreName: "REWE", PriceCents: 99, Currency: "EUR"}},
 	}}
-	s, settings := newOfferTestService(store, searcher)
+	s, settings := newOfferTestService(store, searcher, &fakeFlyerExtractor{})
 	if err := s.RunDaily(context.Background(), "2026-12-10"); err != nil {
 		t.Fatalf("run daily: %v", err)
 	}
@@ -263,7 +298,7 @@ func TestOfferService_RunDaily_RecordsFailureMarker(t *testing.T) {
 		watchlist: []domain.WatchlistProduct{{ProductID: 3, Name: "Milk 1L"}},
 	}
 	searcher := fakeDailySearcher{res: domain.DailyOffersResult{CannotSearch: true, Reason: "no browser"}}
-	s, settings := newOfferTestService(store, searcher)
+	s, settings := newOfferTestService(store, searcher, &fakeFlyerExtractor{})
 	if err := s.RunDaily(context.Background(), "2026-12-10"); err == nil {
 		t.Fatal("want error")
 	}
@@ -276,8 +311,94 @@ func TestOfferService_RunDaily_RecordsFailureMarker(t *testing.T) {
 }
 
 func TestOfferService_Refresh_NoQueue(t *testing.T) {
-	s, _ := newOfferTestService(&fakeOfferStore{}, fakeDailySearcher{})
+	s, _ := newOfferTestService(&fakeOfferStore{}, fakeDailySearcher{}, &fakeFlyerExtractor{})
 	if err := s.Refresh(context.Background()); err == nil {
 		t.Fatal("refresh without a queue must error")
+	}
+}
+
+func TestOfferService_RunDaily_EmptyFlyerURLClears(t *testing.T) {
+	store := &fakeOfferStore{
+		watchlist: []domain.WatchlistProduct{{ProductID: 3, Name: "Milk 1L"}},
+	}
+	searcher := fakeDailySearcher{res: domain.DailyOffersResult{
+		Offers: []domain.DailyOffer{{ProductID: 3, ProductName: "Milk", StoreName: "REWE", PriceCents: 99, Currency: "EUR"}},
+	}}
+	s, _ := newOfferTestService(store, searcher, &fakeFlyerExtractor{})
+	if err := s.RunDaily(context.Background(), "2026-12-10"); err != nil {
+		t.Fatalf("run daily: %v", err)
+	}
+	if store.flyer != nil {
+		t.Fatalf("empty flyer URL must clear the flyer partition with nil, got %+v", store.flyer)
+	}
+	if len(store.replaced) != 1 {
+		t.Errorf("web-search partition = %d, want 1", len(store.replaced))
+	}
+}
+
+func TestOfferService_RunDaily_FlyerReadMerges(t *testing.T) {
+	store := &fakeOfferStore{
+		watchlist: []domain.WatchlistProduct{{ProductID: 3, Name: "Milk 1L"}},
+	}
+	searcher := fakeDailySearcher{res: domain.DailyOffersResult{
+		Offers: []domain.DailyOffer{{ProductID: 3, ProductName: "Milk", StoreName: "REWE", PriceCents: 99, Currency: "EUR"}},
+	}}
+	flyer := &fakeFlyerExtractor{
+		pdf: []byte("pdf"),
+		res: domain.DailyOffersResult{Offers: []domain.DailyOffer{
+			{ProductName: "Tomatoes", StoreName: "REWE", PriceCents: 199, Currency: "EUR"},
+		}},
+	}
+	// Stub the PDF→page conversion so the test needs no real PDF.
+	old := convertFlyerPages
+	convertFlyerPages = func(context.Context, []byte) ([]domain.ReceiptFile, error) {
+		return []domain.ReceiptFile{{Data: []byte{1}, MimeType: "image/jpeg"}}, nil
+	}
+	defer func() { convertFlyerPages = old }()
+
+	s, settings := newOfferTestService(store, searcher, flyer)
+	settings.flyerURL = "https://example.com/flyer.pdf"
+	if err := s.RunDaily(context.Background(), "2026-12-10"); err != nil {
+		t.Fatalf("run daily: %v", err)
+	}
+	if flyer.fetched != "https://example.com/flyer.pdf" {
+		t.Errorf("flyer fetch URL = %q, want the configured URL", flyer.fetched)
+	}
+	if len(store.flyer) != 1 {
+		t.Fatalf("want 1 flyer offer, got %d: %+v", len(store.flyer), store.flyer)
+	}
+	f := store.flyer[0]
+	if f.SourceKind != domain.OfferSourceFlyer {
+		t.Errorf("source kind = %q, want flyer", f.SourceKind)
+	}
+	if f.SourceURL != "https://example.com/flyer.pdf" {
+		t.Errorf("source URL = %q, want the configured flyer URL", f.SourceURL)
+	}
+	if f.ProductID == nil || *f.ProductID != 7 {
+		t.Errorf("flyer Tomatoes should match product 7, got %v", f.ProductID)
+	}
+	if len(store.replaced) != 1 {
+		t.Errorf("web-search partition = %d, want 1", len(store.replaced))
+	}
+}
+
+func TestOfferService_RunDaily_FlyerFailureIsBestEffort(t *testing.T) {
+	store := &fakeOfferStore{
+		watchlist: []domain.WatchlistProduct{{ProductID: 3, Name: "Milk 1L"}},
+	}
+	searcher := fakeDailySearcher{res: domain.DailyOffersResult{
+		Offers: []domain.DailyOffer{{ProductID: 3, ProductName: "Milk", StoreName: "REWE", PriceCents: 99, Currency: "EUR"}},
+	}}
+	flyer := &fakeFlyerExtractor{err: errors.New("flyer down")}
+	s, settings := newOfferTestService(store, searcher, flyer)
+	settings.flyerURL = "https://example.com/flyer.pdf"
+	if err := s.RunDaily(context.Background(), "2026-12-10"); err != nil {
+		t.Fatalf("a flyer failure must not fail the daily run: %v", err)
+	}
+	if settings.puts["offer_last_run"] == "" {
+		t.Error("web-search success must still record offer_last_run")
+	}
+	if settings.puts["offer_flyer_error"] == "" {
+		t.Error("flyer failure must record offer_flyer_error")
 	}
 }

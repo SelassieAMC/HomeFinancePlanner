@@ -74,9 +74,44 @@ func (e *Extractor) Extract(ctx context.Context, files []domain.ReceiptFile, pro
 	if len(files) == 0 {
 		return domain.BillDraft{}, fmt.Errorf("no receipt files given")
 	}
+	raw, err := e.extractRawText(ctx, files, provider, prompt)
+	if err != nil {
+		return domain.BillDraft{}, err
+	}
+	draft, err := ParseBillJSON(raw)
+	if err != nil {
+		return domain.BillDraft{}, fmt.Errorf("provider %s (%s) returned unreadable output: %w", provider.ID, provider.Type, err)
+	}
+	return draft, nil
+}
+
+// ExtractFlyer reads one store flyer's pages (already converted to images by
+// imageproc) with a vision connector and returns the advertised offers. The
+// result reuses the daily-offers shape, so the offer service attributes flyer
+// offers to the catalogue with the same matching as the web-search adapter.
+// The prompt is the managed flyer_extraction row, resolved by the service.
+func (e *Extractor) ExtractFlyer(ctx context.Context, files []domain.ReceiptFile, provider domain.AIProvider, prompt string) (domain.DailyOffersResult, error) {
+	if len(files) == 0 {
+		return domain.DailyOffersResult{}, fmt.Errorf("no flyer pages given")
+	}
+	raw, err := e.extractRawText(ctx, files, provider, prompt)
+	if err != nil {
+		return domain.DailyOffersResult{}, err
+	}
+	res, err := ParseDailyOffersJSON(raw)
+	if err != nil {
+		return domain.DailyOffersResult{}, fmt.Errorf("provider %s (%s) returned unreadable output: %w", provider.ID, provider.Type, err)
+	}
+	return res, nil
+}
+
+// extractRawText is the shared vision transport: the per-file support gate,
+// the context-deadline timer alignment, the output-discipline suffix and the
+// per-provider dispatch. Callers parse the raw text into their own shape.
+func (e *Extractor) extractRawText(ctx context.Context, files []domain.ReceiptFile, provider domain.AIProvider, prompt string) (string, error) {
 	for i, f := range files {
 		if err := checkFileTypeSupport(provider, f.MimeType); err != nil {
-			return domain.BillDraft{}, fmt.Errorf("file %d of %d: %w", i+1, len(files), err)
+			return "", fmt.Errorf("file %d of %d: %w", i+1, len(files), err)
 		}
 	}
 
@@ -100,7 +135,6 @@ func (e *Extractor) Extract(ctx context.Context, files []domain.ReceiptFile, pro
 
 	var raw string
 	var err error
-
 	switch provider.Type {
 	case domain.AIProviderOllama, domain.AIProviderOllamaWebSearch:
 		raw, err = e.ollamaChat(ctx, provider, files, prompt)
@@ -114,14 +148,50 @@ func (e *Extractor) Extract(ctx context.Context, files []domain.ReceiptFile, pro
 		err = fmt.Errorf("unsupported provider type %q", provider.Type)
 	}
 	if err != nil {
-		return domain.BillDraft{}, fmt.Errorf("extract via %s: %w", provider.Type, err)
+		return "", fmt.Errorf("extract via %s: %w", provider.Type, err)
 	}
+	return raw, nil
+}
 
-	draft, err := ParseBillJSON(raw)
+// maxFlyerBytes bounds one flyer PDF download (a weekly flyer is rarely over
+// 30 MB; anything larger is a misconfigured URL or a non-PDF payload).
+const maxFlyerBytes = 30 << 20
+
+// FetchFlyer downloads one flyer PDF and returns its bytes. The URL is
+// user-supplied (the de-risk-gated Adapter B: one store, validated end-to-end
+// before any multi-store URL discovery), so the only guards are the size cap
+// and the PDF magic bytes — a non-PDF or an oversize response is an error,
+// never a silent partial read.
+func (e *Extractor) FetchFlyer(ctx context.Context, url string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return domain.BillDraft{}, fmt.Errorf("provider %s (%s) returned unreadable output: %w", provider.ID, provider.Type, err)
+		return nil, fmt.Errorf("build flyer request: %w", err)
 	}
-	return draft, nil
+	req.Header.Set("User-Agent", "home-finance-planner/1.0")
+	res, err := e.client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("fetch flyer: %w", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("flyer fetch returned status %d", res.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(res.Body, maxFlyerBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("read flyer: %w", err)
+	}
+	if len(body) > maxFlyerBytes {
+		return nil, fmt.Errorf("flyer is larger than %d MB", maxFlyerBytes>>20)
+	}
+	if !isPDF(body) {
+		return nil, fmt.Errorf("flyer URL did not return a PDF")
+	}
+	return body, nil
+}
+
+// isPDF reports whether the bytes start with the PDF magic header.
+func isPDF(data []byte) bool {
+	return len(data) >= 5 && string(data[:5]) == "%PDF-"
 }
 
 // TestConnection verifies a provider is reachable and authorized with a

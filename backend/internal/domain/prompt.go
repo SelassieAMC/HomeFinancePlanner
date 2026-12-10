@@ -13,6 +13,7 @@ const (
 	PromptKeyProductInsights      = "product_insights"
 	PromptKeyCategoryAnomaly      = "category_anomaly"
 	PromptKeyDailyOffers          = "daily_offers"
+	PromptKeyFlyerExtraction      = "flyer_extraction"
 )
 
 // AIPrompt is a managed instruction text sent to an AI connector. Key is the

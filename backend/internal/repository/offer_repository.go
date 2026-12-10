@@ -22,18 +22,23 @@ const storeOfferColumns = `
 	id, store_name, store_id, product_id, matched_name, generic_name, price_cents,
 	regular_price_cents, currency, valid_from, valid_to, source_url, source_kind, created_at`
 
-// Replace clears the table and inserts the given offers in one transaction —
-// the daily snapshot's full-replace semantics. An empty slice is a clear: it
-// records "no offers today" rather than leaving stale rows.
-func (r *OfferRepository) Replace(ctx context.Context, offers []domain.StoreOffer) error {
+// ReplaceKind clears one source's rows and inserts the given offers in one
+// transaction — the daily snapshot's per-adapter replace semantics. The daily
+// run has two adapters (web-search and flyer), each owning its own
+// source_kind partition, so a failed flyer read never erases the web-search
+// rows and vice versa. An empty slice is a clear: it records "no offers of
+// this kind" rather than leaving stale rows. Every inserted row is written
+// under `kind` (the partition is the caller's contract), not the row's own
+// SourceKind field.
+func (r *OfferRepository) ReplaceKind(ctx context.Context, kind domain.OfferSourceKind, offers []domain.StoreOffer) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin offer replace: %w", err)
 	}
 	defer tx.Rollback()
 
-	if _, err := tx.ExecContext(ctx, `DELETE FROM store_offers`); err != nil {
-		return fmt.Errorf("clear store offers: %w", err)
+	if _, err := tx.ExecContext(ctx, `DELETE FROM store_offers WHERE source_kind = ?`, string(kind)); err != nil {
+		return fmt.Errorf("clear store offers (%s): %w", kind, err)
 	}
 	now := time.Now().Unix()
 	for _, o := range offers {
@@ -45,7 +50,7 @@ func (r *OfferRepository) Replace(ctx context.Context, offers []domain.StoreOffe
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			o.StoreName, o.StoreID, o.ProductID, o.MatchedName, o.GenericName,
 			o.PriceCents, o.RegularPriceCents, o.Currency, o.ValidFrom, o.ValidTo,
-			o.SourceURL, string(o.SourceKind), now); err != nil {
+			o.SourceURL, string(kind), now); err != nil {
 			return mapWriteError("insert store offer", err)
 		}
 	}

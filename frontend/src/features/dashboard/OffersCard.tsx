@@ -165,6 +165,9 @@ export function OffersCard() {
         {lastFailed && (
           <div className="bill-warning">{t('card.lastFailed', { error: runState?.last_error ?? '' })}</div>
         )}
+        {runState?.flyer_error && (
+          <div className="bill-warning">{t('card.flyerFailed', { error: runState.flyer_error })}</div>
+        )}
         {refreshScheduled && <div className="hint-banner">{t('card.refreshScheduled')}</div>}
         {refreshError && <ErrorMessage message={refreshError} />}
 

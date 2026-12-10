@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"home-finance-planner/backend/internal/domain"
+	"home-finance-planner/backend/internal/imageproc"
 )
 
 // DailyOffersSearcher abstracts the AI search of the daily-offers job
@@ -18,10 +19,21 @@ type DailyOffersSearcher interface {
 	SearchDailyOffers(ctx context.Context, provider domain.AIProvider, prompt string, log *slog.Logger) (domain.DailyOffersResult, error)
 }
 
+// FlyerExtractor abstracts the Adapter B flyer pipeline's transport
+// (implemented by internal/extractor): download one flyer PDF and vision-read
+// its pages. It is a separate contract from DailyOffersSearcher because it is
+// best-effort — a failure here never fails the daily run.
+type FlyerExtractor interface {
+	FetchFlyer(ctx context.Context, url string) ([]byte, error)
+	ExtractFlyer(ctx context.Context, files []domain.ReceiptFile, provider domain.AIProvider, prompt string) (domain.DailyOffersResult, error)
+}
+
 // OfferStore is the persistence contract for the daily-offers snapshot and the
 // watchlist read (consumer-side; implemented by the offer repository).
+// ReplaceKind replaces one source_kind partition (web-search or flyer) in a
+// single transaction.
 type OfferStore interface {
-	Replace(ctx context.Context, offers []domain.StoreOffer) error
+	ReplaceKind(ctx context.Context, kind domain.OfferSourceKind, offers []domain.StoreOffer) error
 	List(ctx context.Context, f domain.OfferFilters) ([]domain.StoreOffer, error)
 	WatchlistProducts(ctx context.Context, since string, limit int) ([]domain.WatchlistProduct, error)
 }
@@ -35,6 +47,22 @@ const (
 	offerDailyTimeoutFactor    = 2
 )
 
+// convertFlyerPages turns a flyer PDF into page images (the vision connector's
+// input). It is a package-level var so the service tests can stub the
+// conversion without a real PDF — the same test seam as the extractor's
+// ollamaWebAPI variable.
+var convertFlyerPages = func(ctx context.Context, pdf []byte) ([]domain.ReceiptFile, error) {
+	processed, err := imageproc.Process(ctx, pdf, "application/pdf", imageproc.FlyerOpts)
+	if err != nil {
+		return nil, err
+	}
+	files := make([]domain.ReceiptFile, len(processed))
+	for i, p := range processed {
+		files[i] = domain.ReceiptFile{Data: p.Data, MimeType: p.MimeType}
+	}
+	return files, nil
+}
+
 // OfferService runs the daily-offers workflow: a periodic pull over the
 // watchlist products, matched to the catalogue and stored as a full-replace
 // snapshot. It books nothing — advertised prices never touch the ledger or
@@ -47,6 +75,7 @@ type OfferService struct {
 	providers *SettingsService
 	prompts   PromptResolver
 	searcher  DailyOffersSearcher
+	flyer     FlyerExtractor
 	timeout   time.Duration
 	// jobs enqueues the manual "refresh now" pull onto the River queue. nil
 	// means the queue is unavailable — a manual refresh is refused (there is
@@ -63,6 +92,7 @@ func NewOfferService(
 	providers *SettingsService,
 	prompts PromptResolver,
 	searcher DailyOffersSearcher,
+	flyer FlyerExtractor,
 	llmTimeout time.Duration,
 	log *slog.Logger,
 ) *OfferService {
@@ -80,6 +110,7 @@ func NewOfferService(
 		providers: providers,
 		prompts:   prompts,
 		searcher:  searcher,
+		flyer:     flyer,
 		timeout:   llmTimeout * offerDailyTimeoutFactor,
 		log:       log,
 	}
@@ -115,11 +146,11 @@ func (s *OfferService) List(ctx context.Context, f domain.OfferFilters) ([]domai
 	return s.offers.List(ctx, f)
 }
 
-// RunDaily pulls the current offers for the watchlist and atomically replaces
-// the snapshot. today is the server date (YYYY-MM-DD) the window anchors to;
-// a failed pull leaves the previous snapshot untouched. An empty watchlist is
-// not an error — it replaces the snapshot with "no offers" so stale rows never
-// linger after the user's history changed.
+// RunDaily pulls the current offers and atomically replaces the snapshot per
+// source. today is the server date (YYYY-MM-DD) the window anchors to; a
+// failed web-search pull leaves its partition untouched (the run returns the
+// error and River retries). The Adapter B flyer read is best-effort: its
+// failure is logged and recorded under its own marker, never failing the run.
 func (s *OfferService) RunDaily(ctx context.Context, today string) (err error) {
 	// Record the run marker on every outcome (success timestamp + cleared
 	// error, or the last failure) so the UI can show staleness. The worker
@@ -136,26 +167,49 @@ func (s *OfferService) RunDaily(ctx context.Context, today string) (err error) {
 		}
 	}()
 
+	offers, err := s.pullWebSearch(ctx, today)
+	if err != nil {
+		return err
+	}
+	if err := s.offers.ReplaceKind(ctx, domain.OfferSourceWebSearch, offers); err != nil {
+		return fmt.Errorf("store web-search offers: %w", err)
+	}
+
+	if err := s.runFlyer(ctx, today); err != nil {
+		s.log.Warn("daily offers: flyer read failed", "error", err)
+		if mErr := s.providers.MarkFlyerRunFailure(ctx, err.Error()); mErr != nil {
+			s.log.Warn("record flyer run failure", "error", mErr)
+		}
+	} else if mErr := s.providers.MarkFlyerRunSuccess(ctx); mErr != nil {
+		s.log.Warn("record flyer run success", "error", mErr)
+	}
+	return nil
+}
+
+// pullWebSearch runs Adapter A: the grounded web-search pull over the
+// watchlist, matched to the catalogue. An empty watchlist returns nil (the
+// caller clears the web-search partition) — not an error.
+func (s *OfferService) pullWebSearch(ctx context.Context, today string) ([]domain.StoreOffer, error) {
 	watchlist, err := s.offers.WatchlistProducts(ctx, lookbackSince(today), offerWatchlistLimit)
 	if err != nil {
-		return fmt.Errorf("resolve watchlist: %w", err)
+		return nil, fmt.Errorf("resolve watchlist: %w", err)
 	}
 	if len(watchlist) == 0 {
 		// No products at all in the catalogue — nothing to watch.
 		s.log.Info("daily offers: empty watchlist — clearing snapshot")
-		return s.offers.Replace(ctx, nil)
+		return nil, nil
 	}
 
 	provider, err := s.providers.DefaultSearchProvider(ctx)
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
-			return errors.New("no AI provider configured — add a connector and mark it default for web search in Settings")
+			return nil, errors.New("no AI provider configured — add a connector and mark it default for web search in Settings")
 		}
-		return fmt.Errorf("resolve search provider: %w", err)
+		return nil, fmt.Errorf("resolve search provider: %w", err)
 	}
 	head, err := s.resolveDailyHead(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	region, _ := s.providers.Region(ctx) // empty = not set
 	storeNames := s.storeNames(ctx)
@@ -172,21 +226,86 @@ func (s *OfferService) RunDaily(ctx context.Context, today string) (err error) {
 		res, err := s.searcher.SearchDailyOffers(callCtx, provider, prompt, s.log)
 		cancel()
 		if err != nil {
-			return fmt.Errorf("daily offers search (batch %d of %d): %w", start/offerDailyBatchSize+1, (len(watchlist)+offerDailyBatchSize-1)/offerDailyBatchSize, err)
+			return nil, fmt.Errorf("daily offers search (batch %d of %d): %w", start/offerDailyBatchSize+1, (len(watchlist)+offerDailyBatchSize-1)/offerDailyBatchSize, err)
 		}
 		if res.CannotSearch {
 			reason := res.Reason
 			if reason == "" {
 				reason = "the model reported it cannot browse the web"
 			}
-			return fmt.Errorf("%w: %s", domain.ErrCannotSearch, reason)
+			return nil, fmt.Errorf("%w: %s", domain.ErrCannotSearch, reason)
 		}
 		raw = append(raw, res.Offers...)
 	}
 
-	offers := s.match(ctx, raw, watchlist, today)
+	offers := s.match(ctx, raw, watchlist, today, domain.OfferSourceWebSearch)
 	s.log.Info("daily offers run", "watchlist", len(watchlist), "found", len(raw), "kept", len(offers))
-	return s.offers.Replace(ctx, offers)
+	return offers, nil
+}
+
+// runFlyer runs Adapter B: fetch the configured flyer PDF, convert its pages
+// to images and vision-read them, then replace the flyer partition. An empty
+// URL clears the partition (the user removed the flyer, so its offers must
+// go). The returned error is recorded under the flyer marker by the caller —
+// never under the web-search run marker.
+func (s *OfferService) runFlyer(ctx context.Context, today string) error {
+	flyerURL, err := s.providers.FlyerURL(ctx)
+	if err != nil {
+		return fmt.Errorf("resolve flyer URL: %w", err)
+	}
+	if flyerURL == "" {
+		s.log.Info("daily offers: no flyer URL — clearing flyer offers")
+		if err := s.offers.ReplaceKind(ctx, domain.OfferSourceFlyer, nil); err != nil {
+			return fmt.Errorf("clear flyer offers: %w", err)
+		}
+		return nil
+	}
+
+	provider, err := s.providers.DefaultBillProvider(ctx)
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return errors.New("no AI provider configured — add a vision connector and mark it default for bill reads in Settings to read flyers")
+		}
+		return fmt.Errorf("resolve flyer provider: %w", err)
+	}
+	head, err := s.resolveFlyerHead(ctx)
+	if err != nil {
+		return err
+	}
+
+	fetchCtx, cancel := context.WithTimeout(ctx, s.timeout)
+	pdfBytes, err := s.flyer.FetchFlyer(fetchCtx, flyerURL)
+	cancel()
+	if err != nil {
+		return fmt.Errorf("fetch flyer %q: %w", flyerURL, err)
+	}
+
+	files, err := convertFlyerPages(ctx, pdfBytes)
+	if err != nil {
+		return fmt.Errorf("convert flyer: %w", err)
+	}
+
+	callCtx, cancel2 := context.WithTimeout(ctx, s.timeout)
+	res, err := s.flyer.ExtractFlyer(callCtx, files, provider, head)
+	cancel2()
+	if err != nil {
+		return fmt.Errorf("read flyer: %w", err)
+	}
+	if res.CannotSearch {
+		return fmt.Errorf("flyer read reported it cannot read the pages: %s", res.Reason)
+	}
+
+	offers := s.match(ctx, res.Offers, nil, today, domain.OfferSourceFlyer)
+	// The flyer URL the service fetched is the authoritative source link — the
+	// model never names per-offer URLs for a single PDF.
+	for i := range offers {
+		offers[i].SourceURL = flyerURL
+	}
+	s.log.Info("daily offers: flyer read", "found", len(res.Offers), "kept", len(offers))
+	if err := s.offers.ReplaceKind(ctx, domain.OfferSourceFlyer, offers); err != nil {
+		return fmt.Errorf("store flyer offers: %w", err)
+	}
+	return nil
 }
 
 // resolveDailyHead returns the daily-offers prompt head: the managed ai_prompts
@@ -200,6 +319,19 @@ func (s *OfferService) resolveDailyHead(ctx context.Context) (string, error) {
 		return head, nil
 	}
 	return defaultPrompt(domain.PromptKeyDailyOffers), nil
+}
+
+// resolveFlyerHead returns the flyer-extraction prompt head, mirroring
+// resolveDailyHead for the flyer_extraction key.
+func (s *OfferService) resolveFlyerHead(ctx context.Context) (string, error) {
+	if s.prompts != nil {
+		head, err := s.prompts.ResolvePrompt(ctx, domain.PromptKeyFlyerExtraction)
+		if err != nil {
+			return "", fmt.Errorf("resolve flyer-extraction prompt: %w", err)
+		}
+		return head, nil
+	}
+	return defaultPrompt(domain.PromptKeyFlyerExtraction), nil
 }
 
 // storeNames collects the app's market names — the fallback scope when no
@@ -219,8 +351,11 @@ func (s *OfferService) storeNames(ctx context.Context) []string {
 // match turns the model's raw offers into snapshot rows: unpriced rows drop,
 // each offer attributes to the watchlist product the model echoed (product_id
 // > 0), else falls back to the mapping-first / catalogue-name match. It never
-// fails — a look-up error degrades to an unmatched row.
-func (s *OfferService) match(ctx context.Context, raw []domain.DailyOffer, watchlist []domain.WatchlistProduct, today string) []domain.StoreOffer {
+// fails — a look-up error degrades to an unmatched row. kind is the source
+// partition the rows belong to (web-search or flyer); a nil watchlist means
+// "no echo target" (the flyer read), so every row falls through to the
+// catalogue match.
+func (s *OfferService) match(ctx context.Context, raw []domain.DailyOffer, watchlist []domain.WatchlistProduct, today string, kind domain.OfferSourceKind) []domain.StoreOffer {
 	byID := map[int64]domain.WatchlistProduct{}
 	for _, w := range watchlist {
 		byID[w.ProductID] = w
@@ -242,7 +377,7 @@ func (s *OfferService) match(ctx context.Context, raw []domain.DailyOffer, watch
 			ValidFrom:         normalizeOfferDate(r.ValidFrom, today),
 			ValidTo:           normalizeOfferDate(r.ValidTo, ""),
 			SourceURL:         strings.TrimSpace(r.SourceURL),
-			SourceKind:        domain.OfferSourceWebSearch,
+			SourceKind:        kind,
 		}
 		if w, ok := byID[r.ProductID]; ok {
 			pid := w.ProductID

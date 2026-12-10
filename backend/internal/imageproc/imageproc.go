@@ -36,12 +36,21 @@ type Options struct {
 	// vector-only PDFs fall back to the original bytes); logos and product
 	// photos never accept PDFs.
 	AllowPDF bool
+	// MaxPages caps how many raster pages one PDF may expand into; 0 uses the
+	// default (maxPDFPages, the receipt limit). A PDF past the cap is rejected
+	// rather than truncated.
+	MaxPages int
 }
 
 // ReceiptOpts match what the vision extractors can read off a printed
 // receipt: text stays legible at ~2048 px and every supported model downscales
 // internally long before, so anything larger is wasted storage.
 var ReceiptOpts = Options{MaxEdge: 2048, AllowPDF: true}
+
+// FlyerOpts suit store flyers (Prospekte): the pages are read by a vision
+// model the same way, at a slightly lower edge (a flyer page is a whole page,
+// not a receipt strip) and with a page cap that fits a typical weekly flyer.
+var FlyerOpts = Options{MaxEdge: 1600, AllowPDF: true, MaxPages: 24}
 
 // PhotoOpts suit product photos, which are shown at UI sizes.
 var PhotoOpts = Options{MaxEdge: 1024}

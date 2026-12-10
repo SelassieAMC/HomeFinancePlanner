@@ -87,9 +87,11 @@ type DailyOffer struct {
 
 // OfferRunState is the daily-offers job's run marker: when the snapshot was
 // last refreshed and the last failure (empty when the last run succeeded). It
-// is stored as two settings keys (offer_last_run / offer_last_error) so the
-// UI can show staleness and a failed run without blocking the list read.
+// is stored as settings keys (offer_last_run / offer_last_error, plus
+// offer_flyer_error for the Adapter B flyer pipeline) so the UI can show
+// staleness and a failed run without blocking the list read.
 type OfferRunState struct {
-	LastRun   string `json:"last_run"` // RFC3339, "" = never succeeded
-	LastError string `json:"last_error,omitempty"`
+	LastRun    string `json:"last_run"` // RFC3339, "" = never succeeded
+	LastError  string `json:"last_error,omitempty"`
+	FlyerError string `json:"flyer_error,omitempty"` // Adapter B (flyer) last failure; the web-search run can still succeed
 }

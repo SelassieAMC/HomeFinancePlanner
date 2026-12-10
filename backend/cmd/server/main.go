@@ -115,7 +115,7 @@ func run() error {
 	cartSearchSvc := service.NewOfferSearchService(offerSearches, products, stores, settingsSvc,
 		promptSvc, billExtractor, cfg.LLMTimeout, log)
 	offerSvc := service.NewOfferService(repository.NewOfferRepository(db), products, productMappings,
-		stores, settingsSvc, promptSvc, billExtractor, cfg.LLMTimeout, log)
+		stores, settingsSvc, promptSvc, billExtractor, billExtractor, cfg.LLMTimeout, log)
 
 	// Both processes register the same workers: River validates a job's kind
 	// against the client's Workers bundle at Insert time, so even a

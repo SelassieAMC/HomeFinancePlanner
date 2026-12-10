@@ -239,6 +239,41 @@ Rules:
 - Only include offers whose price you actually found.
 `
 
+// defaultFlyerExtractionPrompt is the fallback for key 'flyer_extraction', the
+// vision read of one store's weekly flyer (Adapter B). The pages are converted
+// to images by imageproc and sent to the vision connector; the model returns
+// the advertised offers. The flyer's store name is read from the page header,
+// and the source URL is filled in by the service (it knows what it fetched).
+const defaultFlyerExtractionPrompt = `You are a grocery flyer reader. You receive the pages of ONE store's current weekly flyer (advertising brochure). Read every page and list the advertised offers — the products with their promoted price — as you can read them.
+
+Return ONE JSON object and nothing else — no explanations, no markdown fences.
+
+Schema (prices are decimal numbers in the store's currency, e.g. 1.99 — never cents, never strings):
+{
+  "offers": [
+    {
+      "product_name": "the product as advertised, e.g. \"Ja! H-Vollmilch 3,5% 1L\"",
+      "store_name": "the store the flyer belongs to, e.g. REWE",
+      "price": 1.99,
+      "regular_price": 2.49,
+      "currency": "ISO 4217 code of the price, e.g. \"EUR\"",
+      "valid_from": "YYYY-MM-DD",
+      "valid_to": "YYYY-MM-DD or empty when open-ended"
+    }
+  ]
+}
+
+Rules:
+- Read the whole flyer and list every advertised offer you can read: each product with its promoted price.
+- price is the advertised offer price; regular_price is the usual price printed for comparison (the "statt" price); use 0 when none is printed.
+- valid_from and valid_to are the flyer's validity window. Use the dates printed on the flyer; when none are printed, use today for valid_from and leave valid_to empty.
+- store_name is the store the flyer belongs to — read it from the flyer's header.
+- Only report a product whose price you can actually read on a page. Never invent a price.
+- Report each product once even if it appears on several pages.
+- If you cannot read any offer, return {"offers": []}.
+- Respond with ONLY the JSON object.
+`
+
 // defaultPrompt returns the built-in template content for a prompt key —
 // the fallback when the ai_prompts row is missing or empty. Custom keys
 // have no built-in; an empty result means "nothing to fall back to".
@@ -258,6 +293,8 @@ func defaultPrompt(key string) string {
 		return defaultCategoryAnomalyPrompt
 	case domain.PromptKeyDailyOffers:
 		return defaultDailyOffersPrompt
+	case domain.PromptKeyFlyerExtraction:
+		return defaultFlyerExtractionPrompt
 	default:
 		return ""
 	}

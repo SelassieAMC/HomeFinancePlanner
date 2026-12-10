@@ -30,4 +30,7 @@ export const settingsApi = {
   getRegion: () => apiClient.get<{ region: string }>(`${BASE}/region`),
   saveRegion: (region: string) =>
     apiClient.put<{ region: string }>(`${BASE}/region`, { region }),
+  getFlyerUrl: () => apiClient.get<{ url: string }>(`${BASE}/flyer-url`),
+  saveFlyerUrl: (url: string) =>
+    apiClient.put<{ url: string }>(`${BASE}/flyer-url`, { url }),
 };

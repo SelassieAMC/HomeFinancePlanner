@@ -1091,4 +1091,5 @@ export interface StoreOffer {
 export interface OfferRunState {
   last_run: string;
   last_error?: string;
+  flyer_error?: string; // Adapter B (flyer) last failure; the web-search run can still succeed
 }

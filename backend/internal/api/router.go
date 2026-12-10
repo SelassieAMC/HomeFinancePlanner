@@ -250,6 +250,8 @@ func NewRouter(cfg config.Config, log *slog.Logger, svc *service.Services, ui ht
 	mux.HandleFunc("PUT /api/v1/settings/currency", settingsH.SaveBaseCurrency)
 	mux.HandleFunc("GET /api/v1/settings/region", settingsH.GetRegion)
 	mux.HandleFunc("PUT /api/v1/settings/region", settingsH.SaveRegion)
+	mux.HandleFunc("GET /api/v1/settings/flyer-url", settingsH.GetFlyerURL)
+	mux.HandleFunc("PUT /api/v1/settings/flyer-url", settingsH.SaveFlyerURL)
 
 	// Public exchange-rate snapshot (Frankfurter/ECB, cached 24h): the
 	// reference rate the transfer form and bill review show before the user
