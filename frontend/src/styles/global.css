@@ -3622,6 +3622,26 @@ textarea:focus,
   background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
+/* Basket-total-by-store summary (Phase 2), rendered above the per-product
+   panels. */
+.store-totals {
+  margin: 0.4rem 0 0.8rem;
+}
+
+.store-totals-title {
+  font-size: 0.95rem;
+  margin: 0 0 0.2rem;
+}
+
+.store-totals-cheapest {
+  display: inline-block;
+  margin-left: 0.4rem;
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  background: color-mix(in srgb, var(--positive) 16%, transparent);
+}
+
 .offer-table-scroll {
   overflow-x: auto;
 }

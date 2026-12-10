@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"runtime/debug"
+	"sort"
 	"strings"
 	"time"
 
@@ -85,6 +86,7 @@ func (s *OfferSearchService) processSearch(ctx context.Context, token string, lo
 		searchLog.Info("offer search succeeded",
 			"duration", time.Since(start), "products", len(result.Products))
 		markBestWorst(&result)
+		computeStoreTotals(&result, search.Products)
 		result.SearchedAt = time.Now().UTC().Format(time.RFC3339)
 		s.persistSearchResult(writeCtx, token, log, &result, "")
 	}
@@ -245,4 +247,110 @@ func markBestWorst(res *domain.OfferResult) {
 			}
 		}
 	}
+}
+
+// computeStoreTotals derives the per-market basket totals (Phase 2) from the
+// parsed result. The cart is the snapshot: each line's cheapest priced offer
+// at a market+currency pair is summed (a market reporting several currencies
+// gets one row each — totals are never summed across currencies). A basket is
+// complete only when every cart line has a priced offer there, and only
+// complete baskets compete for IsCheapest (ties share the flag); a single
+// complete basket in a currency has nothing to be cheaper than, so no flag is
+// set (the same convention as markBestWorst's single-row groups).
+func computeStoreTotals(res *domain.OfferResult, snapshot []domain.OfferSearchProduct) {
+	if res == nil {
+		return
+	}
+	res.StoreTotals = nil
+
+	// Index the result's offers by the stable product key so each cart line
+	// joins its offers. echoSnapshot already re-keyed echoed products to the
+	// snapshot's ids/names; a result product matching no line (the model
+	// invented one) is not part of the cart and never enters a total.
+	offersByKey := map[string][]domain.OfferRow{}
+	for _, p := range res.Products {
+		key := domain.OfferProductKey(p.ProductID, p.Name)
+		offersByKey[key] = append(offersByKey[key], p.Offers...)
+	}
+
+	type basketKey struct {
+		market   string
+		currency string
+	}
+	type basket struct {
+		total  int64
+		priced int
+	}
+	baskets := map[basketKey]*basket{}
+	cartSize := len(snapshot)
+	for _, line := range snapshot {
+		// This one product's cheapest priced offer per market+currency — the
+		// market's own lowest price, regardless of variety/brand.
+		cheapest := map[basketKey]int64{}
+		for _, o := range offersByKey[domain.OfferProductKey(line.ProductID, line.Name)] {
+			if o.Market == "" || o.PriceCents <= 0 || o.Availability.Unavailable() {
+				continue
+			}
+			bk := basketKey{o.Market, o.Currency}
+			if cur, ok := cheapest[bk]; !ok || o.PriceCents < cur {
+				cheapest[bk] = o.PriceCents
+			}
+		}
+		for bk, price := range cheapest {
+			b := baskets[bk]
+			if b == nil {
+				b = &basket{}
+				baskets[bk] = b
+			}
+			b.total += price
+			b.priced++
+		}
+	}
+
+	keys := make([]basketKey, 0, len(baskets))
+	for bk := range baskets {
+		keys = append(keys, bk)
+	}
+	// Deterministic order: currencies group together, the cheapest leads.
+	sort.Slice(keys, func(i, j int) bool {
+		a, b := keys[i], keys[j]
+		if a.currency != b.currency {
+			return a.currency < b.currency
+		}
+		if baskets[a].total != baskets[b].total {
+			return baskets[a].total < baskets[b].total
+		}
+		return a.market < b.market
+	})
+
+	// Cheapest complete basket per currency; incomplete baskets never compete.
+	cheapestByCurrency := map[string]int64{}
+	completeCount := map[string]int{}
+	for _, bk := range keys {
+		b := baskets[bk]
+		if b.priced != cartSize {
+			continue
+		}
+		completeCount[bk.currency]++
+		if cur, ok := cheapestByCurrency[bk.currency]; !ok || b.total < cur {
+			cheapestByCurrency[bk.currency] = b.total
+		}
+	}
+
+	out := make([]domain.StoreTotal, 0, len(keys))
+	for _, bk := range keys {
+		b := baskets[bk]
+		row := domain.StoreTotal{
+			Market:       bk.market,
+			Currency:     bk.currency,
+			TotalCents:   b.total,
+			ItemCount:    b.priced,
+			MissingItems: cartSize - b.priced,
+		}
+		if b.priced == cartSize && completeCount[bk.currency] >= 2 && b.total == cheapestByCurrency[bk.currency] {
+			row.IsCheapest = true
+		}
+		out = append(out, row)
+	}
+	res.StoreTotals = out
 }

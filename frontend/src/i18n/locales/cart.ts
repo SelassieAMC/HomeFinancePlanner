@@ -115,6 +115,13 @@ export const cart: LocaleBundle = {
       offerTag: 'offer',
       notFound: 'not found',
       bestPrice: 'from {{price}}',
+      totalsTitle: 'Basket totals by store',
+      totalsHint:
+        'Each total sums the cheapest offer per item at that store. Green marks the cheapest complete basket (every item in stock); totals never mix currencies.',
+      total: 'Total',
+      items: 'Items',
+      missing: 'Missing',
+      cheapest: 'cheapest',
     },
     actions: {
       cancel: 'Cancel',
@@ -243,6 +250,13 @@ export const cart: LocaleBundle = {
       offerTag: 'Angebot',
       notFound: 'nicht gefunden',
       bestPrice: 'ab {{price}}',
+      totalsTitle: 'Warenkorb-Summe pro Markt',
+      totalsHint:
+        'Jede Summe addiert das günstigste Angebot je Artikel in diesem Markt. Grün markiert den günstigsten vollständigen Warenkorb (jeder Artikel vorrätig); Summen mischen nie Währungen.',
+      total: 'Summe',
+      items: 'Artikel',
+      missing: 'Fehlt',
+      cheapest: 'günstigster',
     },
     actions: {
       cancel: 'Abbrechen',
@@ -371,6 +385,13 @@ export const cart: LocaleBundle = {
       offerTag: 'oferta',
       notFound: 'no encontrado',
       bestPrice: 'desde {{price}}',
+      totalsTitle: 'Total de la cesta por tienda',
+      totalsHint:
+        'Cada total suma la oferta más barata por artículo en esa tienda. En verde, la cesta completa más barata (todos los artículos en stock); los totales nunca mezclan monedas.',
+      total: 'Total',
+      items: 'Artículos',
+      missing: 'Faltan',
+      cheapest: 'más barata',
     },
     actions: {
       cancel: 'Cancelar',

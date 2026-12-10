@@ -104,11 +104,29 @@ type OfferProductResult struct {
 // OfferResult is the normalized model output persisted as result_json.
 // CannotSearch/Reason are set when the model reports it cannot browse the web;
 // the service rejects those with an actionable error instead of persisting.
+// StoreTotals is computed by the service at parse time (Phase 2 basket
+// comparison) — it is not model output.
 type OfferResult struct {
 	Products     []OfferProductResult `json:"products"`
+	StoreTotals  []StoreTotal         `json:"store_totals,omitempty"`
 	CannotSearch bool                 `json:"cannot_search,omitempty"`
 	Reason       string               `json:"reason,omitempty"`
 	SearchedAt   string               `json:"searched_at"` // RFC3339
+}
+
+// StoreTotal is one market+currency basket total: the sum of the cheapest
+// available offer per cart product at that market, in one currency. Totals are
+// never summed across currencies — a market that reports prices in several
+// currencies produces one row per currency. IsCheapest marks the cheapest
+// complete basket (every cart product priced) within its currency, so
+// incomplete baskets never win the "buy everything here" comparison.
+type StoreTotal struct {
+	Market       string `json:"market"`
+	Currency     string `json:"currency"`
+	TotalCents   int64  `json:"total_cents"`
+	ItemCount    int    `json:"item_count"`    // cart products with a priced offer here
+	MissingItems int    `json:"missing_items"` // cart products with no priced offer here
+	IsCheapest   bool   `json:"is_cheapest"`   // cheapest complete basket of its currency
 }
 
 // OfferSearchRequest is the search scope snapshot persisted in request_json:

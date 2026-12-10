@@ -746,8 +746,21 @@ export interface OfferProductResult {
   note?: string; // e.g. "nothing found for this product"
 }
 
+/** One market+currency basket total: the sum of each product's cheapest priced
+ *  offer at that market. is_cheapest marks the cheapest complete basket (every
+ *  item priced) within its currency — incomplete baskets never win it. */
+export interface OfferStoreTotal {
+  market: string;
+  currency: string;
+  total_cents: number;
+  item_count: number; // products with a priced offer at this market
+  missing_items: number; // products with no priced offer at this market
+  is_cheapest?: boolean;
+}
+
 export interface OfferResult {
   products: OfferProductResult[];
+  store_totals?: OfferStoreTotal[]; // computed backend-side; absent on legacy rows
   searched_at: string; // RFC3339
 }
 

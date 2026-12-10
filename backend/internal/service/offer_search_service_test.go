@@ -408,3 +408,203 @@ func TestEchoSnapshot(t *testing.T) {
 		t.Errorf("unmatched must keep model name: %+v", p[2])
 	}
 }
+
+func TestComputeStoreTotals(t *testing.T) {
+	tests := []struct {
+		name     string
+		products []domain.OfferProductResult
+		snapshot []domain.OfferSearchProduct
+		want     []domain.StoreTotal
+	}{
+		{
+			name: "cheapest complete basket wins, incomplete never competes",
+			snapshot: []domain.OfferSearchProduct{
+				{ProductID: 1, Name: "Milk"},
+				{ProductID: 2, Name: "Bread"},
+			},
+			products: []domain.OfferProductResult{
+				{ProductID: 1, Name: "Milk", Offers: []domain.OfferRow{
+					{Market: "REWE", PriceCents: 100, Currency: "EUR"},
+					{Market: "Lidl", PriceCents: 90, Currency: "EUR"},
+					{Market: "Edeka", PriceCents: 80, Currency: "EUR"},
+				}},
+				{ProductID: 2, Name: "Bread", Offers: []domain.OfferRow{
+					{Market: "REWE", PriceCents: 100, Currency: "EUR"},
+					{Market: "Lidl", PriceCents: 120, Currency: "EUR"},
+				}},
+			},
+			want: []domain.StoreTotal{
+				{Market: "REWE", Currency: "EUR", TotalCents: 200, ItemCount: 2, MissingItems: 0, IsCheapest: true},
+				{Market: "Lidl", Currency: "EUR", TotalCents: 210, ItemCount: 2, MissingItems: 0},
+				{Market: "Edeka", Currency: "EUR", TotalCents: 80, ItemCount: 1, MissingItems: 1},
+			},
+		},
+		{
+			name: "single complete basket gets no flag",
+			snapshot: []domain.OfferSearchProduct{
+				{ProductID: 1, Name: "Milk"},
+				{ProductID: 2, Name: "Bread"},
+			},
+			products: []domain.OfferProductResult{
+				{ProductID: 1, Name: "Milk", Offers: []domain.OfferRow{
+					{Market: "REWE", PriceCents: 100, Currency: "EUR"},
+				}},
+				{ProductID: 2, Name: "Bread", Offers: []domain.OfferRow{
+					{Market: "REWE", PriceCents: 100, Currency: "EUR"},
+					{Market: "Lidl", PriceCents: 90, Currency: "EUR"},
+				}},
+			},
+			want: []domain.StoreTotal{
+				{Market: "REWE", Currency: "EUR", TotalCents: 200, ItemCount: 2, MissingItems: 0},
+				{Market: "Lidl", Currency: "EUR", TotalCents: 90, ItemCount: 1, MissingItems: 1},
+			},
+		},
+		{
+			name: "ties share the cheapest flag",
+			snapshot: []domain.OfferSearchProduct{
+				{ProductID: 1, Name: "A"},
+				{ProductID: 2, Name: "B"},
+			},
+			products: []domain.OfferProductResult{
+				{ProductID: 1, Name: "A", Offers: []domain.OfferRow{
+					{Market: "REWE", PriceCents: 100, Currency: "EUR"},
+					{Market: "Lidl", PriceCents: 100, Currency: "EUR"},
+				}},
+				{ProductID: 2, Name: "B", Offers: []domain.OfferRow{
+					{Market: "REWE", PriceCents: 100, Currency: "EUR"},
+					{Market: "Lidl", PriceCents: 100, Currency: "EUR"},
+				}},
+			},
+			want: []domain.StoreTotal{
+				{Market: "REWE", Currency: "EUR", TotalCents: 200, ItemCount: 2, MissingItems: 0, IsCheapest: true},
+				{Market: "Lidl", Currency: "EUR", TotalCents: 200, ItemCount: 2, MissingItems: 0, IsCheapest: true},
+			},
+		},
+		{
+			name: "per-product price is the market's cheapest (varieties folded)",
+			snapshot: []domain.OfferSearchProduct{
+				{ProductID: 1, Name: "Avocado"},
+				{ProductID: 2, Name: "Bread"},
+			},
+			products: []domain.OfferProductResult{
+				{ProductID: 1, Name: "Avocado", Offers: []domain.OfferRow{
+					{Market: "REWE", PriceCents: 150, Currency: "EUR", Variety: "Hass"},
+					{Market: "REWE", PriceCents: 120, Currency: "EUR", Variety: "XL"},
+					{Market: "Lidl", PriceCents: 100, Currency: "EUR"},
+				}},
+				{ProductID: 2, Name: "Bread", Offers: []domain.OfferRow{
+					{Market: "REWE", PriceCents: 100, Currency: "EUR"},
+					{Market: "Lidl", PriceCents: 100, Currency: "EUR"},
+				}},
+			},
+			want: []domain.StoreTotal{
+				{Market: "Lidl", Currency: "EUR", TotalCents: 200, ItemCount: 2, MissingItems: 0, IsCheapest: true},
+				{Market: "REWE", Currency: "EUR", TotalCents: 220, ItemCount: 2, MissingItems: 0},
+			},
+		},
+		{
+			name: "currencies never mixed (one market, two currency rows)",
+			snapshot: []domain.OfferSearchProduct{
+				{ProductID: 1, Name: "A"},
+				{ProductID: 2, Name: "B"},
+			},
+			products: []domain.OfferProductResult{
+				{ProductID: 1, Name: "A", Offers: []domain.OfferRow{
+					{Market: "REWE", PriceCents: 100, Currency: "EUR"},
+					{Market: "REWE", PriceCents: 50, Currency: "USD"},
+					{Market: "Lidl", PriceCents: 90, Currency: "EUR"},
+				}},
+				{ProductID: 2, Name: "B", Offers: []domain.OfferRow{
+					{Market: "REWE", PriceCents: 100, Currency: "EUR"},
+					{Market: "Lidl", PriceCents: 100, Currency: "EUR"},
+				}},
+			},
+			want: []domain.StoreTotal{
+				{Market: "Lidl", Currency: "EUR", TotalCents: 190, ItemCount: 2, MissingItems: 0, IsCheapest: true},
+				{Market: "REWE", Currency: "EUR", TotalCents: 200, ItemCount: 2, MissingItems: 0},
+				{Market: "REWE", Currency: "USD", TotalCents: 50, ItemCount: 1, MissingItems: 1},
+			},
+		},
+		{
+			name: "unavailable and non-positive offers ignored",
+			snapshot: []domain.OfferSearchProduct{
+				{ProductID: 1, Name: "A"},
+			},
+			products: []domain.OfferProductResult{
+				{ProductID: 1, Name: "A", Offers: []domain.OfferRow{
+					{Market: "REWE", PriceCents: 0, Currency: "EUR"},
+					{Market: "REWE", PriceCents: -50, Currency: "EUR"},
+					{Market: "REWE", PriceCents: 10, Currency: "EUR", Availability: domain.OfferNotAvailable},
+					{Market: "Lidl", PriceCents: 120, Currency: "EUR"},
+				}},
+			},
+			want: []domain.StoreTotal{
+				{Market: "Lidl", Currency: "EUR", TotalCents: 120, ItemCount: 1, MissingItems: 0},
+			},
+		},
+		{
+			name: "free-text items join by name; invented products excluded",
+			snapshot: []domain.OfferSearchProduct{
+				{ProductID: 0, Name: "Hass Avocado"},
+				{ProductID: 1, Name: "Milk"},
+			},
+			products: []domain.OfferProductResult{
+				{ProductID: 0, Name: "hass avocado ", Offers: []domain.OfferRow{
+					{Market: "REWE", PriceCents: 200, Currency: "EUR"},
+					{Market: "Lidl", PriceCents: 180, Currency: "EUR"},
+				}},
+				{ProductID: 1, Name: "Milk", Offers: []domain.OfferRow{
+					{Market: "REWE", PriceCents: 100, Currency: "EUR"},
+					{Market: "Lidl", PriceCents: 110, Currency: "EUR"},
+				}},
+				{ProductID: 0, Name: "Invented Item", Offers: []domain.OfferRow{
+					{Market: "REWE", PriceCents: 5, Currency: "EUR"},
+				}},
+			},
+			want: []domain.StoreTotal{
+				{Market: "Lidl", Currency: "EUR", TotalCents: 290, ItemCount: 2, MissingItems: 0, IsCheapest: true},
+				{Market: "REWE", Currency: "EUR", TotalCents: 300, ItemCount: 2, MissingItems: 0},
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			res := &domain.OfferResult{Products: tt.products}
+			computeStoreTotals(res, tt.snapshot)
+			assertStoreTotals(t, res.StoreTotals, tt.want)
+		})
+	}
+}
+
+// computeStoreTotals must be nil-safe (an empty result is persisted on the
+// cannot-search path, never here, but the guard costs nothing).
+func TestComputeStoreTotals_Nil(t *testing.T) {
+	computeStoreTotals(nil, nil)
+	computeStoreTotals(&domain.OfferResult{}, nil)
+}
+
+// assertStoreTotals checks that got matches want by market+currency, ignoring
+// the deterministic row order.
+func assertStoreTotals(t *testing.T, got, want []domain.StoreTotal) {
+	t.Helper()
+	if len(got) != len(want) {
+		t.Fatalf("store totals count = %d, want %d (got %+v)", len(got), len(want), got)
+	}
+	byKey := map[string]domain.StoreTotal{}
+	for _, g := range got {
+		byKey[g.Market+"|"+g.Currency] = g
+	}
+	for _, w := range want {
+		key := w.Market + "|" + w.Currency
+		g, ok := byKey[key]
+		if !ok {
+			t.Errorf("missing total for %s", key)
+			continue
+		}
+		if g.TotalCents != w.TotalCents || g.ItemCount != w.ItemCount ||
+			g.MissingItems != w.MissingItems || g.IsCheapest != w.IsCheapest {
+			t.Errorf("%s = %+v, want %+v", key, g, w)
+		}
+	}
+}

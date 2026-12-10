@@ -14,11 +14,49 @@ export function OfferResultView({ result }: { result: OfferResult }) {
   // Older persisted rows can carry null instead of an empty list (the model
   // omitted the field and Go marshalled its nil slice as null) — guard reads.
   const products = result.products ?? [];
+  const storeTotals = result.store_totals ?? [];
   return (
     <div className="bill-draft">
       <p className="hint-text">
         {t('view.searchedOn', { date: new Date(result.searched_at).toLocaleString() })}
       </p>
+
+      {storeTotals.length > 0 && (
+        <div className="store-totals">
+          <h3 className="store-totals-title">{t('view.totalsTitle')}</h3>
+          <p className="hint-text">{t('view.totalsHint')}</p>
+          <div className="offer-table-scroll">
+            <table className="data-table offer-table">
+              <thead>
+                <tr>
+                  <th>{t('view.market')}</th>
+                  <th className="num">{t('view.total')}</th>
+                  <th className="num">{t('view.items')}</th>
+                  <th className="num">{t('view.missing')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {storeTotals.map((tot) => (
+                  <tr
+                    key={`${tot.market}-${tot.currency}`}
+                    className={tot.is_cheapest ? 'offer-best' : undefined}
+                  >
+                    <td>
+                      {tot.market}
+                      {tot.is_cheapest && (
+                        <span className="store-totals-cheapest">{t('view.cheapest')}</span>
+                      )}
+                    </td>
+                    <td className="num">{formatCents(tot.total_cents, tot.currency)}</td>
+                    <td className="num">{tot.item_count}</td>
+                    <td className="num">{tot.missing_items === 0 ? '—' : tot.missing_items}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {products.length === 0 ? (
         <EmptyState message={t('view.noData')} />
