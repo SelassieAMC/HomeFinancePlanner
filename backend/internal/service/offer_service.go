@@ -226,7 +226,7 @@ func (s *OfferService) pullWebSearch(ctx context.Context, today string) ([]domai
 		res, err := s.searcher.SearchDailyOffers(callCtx, provider, prompt, s.log)
 		cancel()
 		if err != nil {
-			return nil, fmt.Errorf("daily offers search (batch %d of %d): %w", start/offerDailyBatchSize+1, (len(watchlist)+offerDailyBatchSize-1)/offerDailyBatchSize, err)
+			return nil, fmt.Errorf("daily offers search (batch %d of %d): %s", start/offerDailyBatchSize+1, (len(watchlist)+offerDailyBatchSize-1)/offerDailyBatchSize, describeSearchError(err, provider, s.timeout))
 		}
 		if res.CannotSearch {
 			reason := res.Reason
